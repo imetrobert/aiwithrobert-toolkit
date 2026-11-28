@@ -1958,6 +1958,12 @@ function capState(r, now) {
   return { k: "off" };
 }
 function capFmt(iso) { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }); }
+/* Plain-words schedule line for a site row: "from X to Y" / "from X (no end set)", plus the reopening date when set. */
+function capReopen(r) { if (!r || !r.reopen_date) return ""; const d = new Date(r.reopen_date + "T12:00:00"); return isNaN(d) ? "" : d.toLocaleDateString("en-CA", { dateStyle: "medium" }); }
+function capWindow(r) {
+  if (!r || !r.start_at) return "";
+  return "from " + capFmt(r.start_at) + (r.end_at ? " to " + capFmt(r.end_at) : " (no end set)");
+}
 function capLocal(iso) { if (!iso) return ""; const d = new Date(iso); if (isNaN(d)) return ""; const z = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + "T" + z(d.getHours()) + ":" + z(d.getMinutes()); }
 async function capLoad() {
   if (S.auth.status !== "in" || S.cap.status === "loading") return; S.cap.status = "loading";
@@ -1967,30 +1973,32 @@ async function capLoad() {
   if (["home", "cap"].includes(S.screen)) render();
 }
 async function capSave(site, patch) {
-  const cur = (S.cap.rows && S.cap.rows[site]) || {};
-  const row = Object.assign({ site, manual_on: false, start_at: null, end_at: null, reopen_date: null }, cur, patch, { updated_at: new Date().toISOString() });
+  /* site is one id, or an array of ids (the "both sites" tick): one request saves them all. */
+  const ids = Array.isArray(site) ? site : [site], stamp = new Date().toISOString();
+  const rowsOut = ids.map(id => Object.assign({ site: id, manual_on: false, start_at: null, end_at: null, reopen_date: null }, (S.cap.rows && S.cap.rows[id]) || {}, patch, { updated_at: stamp }));
   S.cap.msg = "Saving...", render();
-  const r = await sbReq("POST", "site_status?on_conflict=site", [row], "resolution=merge-duplicates,return=representation");
-  if (r.ok && Array.isArray(r.json) && r.json[0]) { S.cap.rows[site] = r.json[0]; S.cap.msg = CAP_SITES.find(x => x.id === site).name + " saved. It shows on the live site within seconds."; }
+  const r = await sbReq("POST", "site_status?on_conflict=site", rowsOut, "resolution=merge-duplicates,return=representation");
+  if (r.ok && Array.isArray(r.json) && r.json.length) { r.json.forEach(x => { S.cap.rows[x.site] = x; }); S.cap.msg = ids.map(id => CAP_SITES.find(x => x.id === id).name).join(" and ") + " saved. " + (ids.length > 1 ? "They show" : "It shows") + " on the live site within seconds."; }
   else S.cap.msg = "Not saved. " + capErr(r);
   render();
 }
 function capScreen() {
   const now = Date.now(), rows = S.cap.rows || {};
   const cards = CAP_SITES.map(site => {
-    const r = rows[site.id] || null, st = capState(r, now), col = { on: "#B42318", scheduled: "#B45309", off: "#14632F" }[st.k];
-    const label = { on: "AT CAPACITY", scheduled: "SCHEDULED", off: "OPEN FOR REQUESTS" }[st.k];
+    const r = rows[site.id] || null, st = capState(r, now), col = { on: "#B42318", scheduled: "#14632F", off: "#14632F" }[st.k];
+    const label = { on: "AT CAPACITY", scheduled: "OPEN FOR REQUESTS", off: "OPEN FOR REQUESTS" }[st.k], target = () => (S.cap.both !== false ? CAP_SITES.map(x => x.id) : site.id), reo = capReopen(r);
     const sIn = el("input", { type: "datetime-local", "aria-label": site.name + " start", value: capLocal(r && r.start_at) }),
       eIn = el("input", { type: "datetime-local", "aria-label": site.name + " end", value: capLocal(r && r.end_at) }),
       dIn = el("input", { type: "date", "aria-label": site.name + " expected reopening date", value: (r && r.reopen_date) || "" });
     return el("div", { class: "card", style: "border-left:10px solid " + col },
       el("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, el("h2", { style: "margin:0;flex:1" }, site.name),
-        el("span", { class: "vd", style: "background:" + col + ";color:#fff;border-color:" + col }, label)),
-      el("p", { class: "muted", style: "margin:4px 0 8px" }, site.url + (st.why ? " · " + st.why : "")),
+        el("span", { class: "vd", style: "background:" + col + ";color:#fff;border-color:" + col }, label),
+        st.k === "scheduled" ? el("span", { class: "vd", style: "background:#B45309;color:#fff;border-color:#B45309" }, "At capacity " + capWindow(r)) : null),
+      el("p", { class: "muted", style: "margin:4px 0 8px" }, site.url + (st.k === "on" ? " · " + (r && r.manual_on ? "Switched on by hand" : "At capacity " + capWindow(r)) + (reo ? " · Visitors are told it reopens " + reo : "") : st.k === "scheduled" && reo ? " · Visitors will be told it reopens " + reo : "")),
       st.k === "on" ? el("div", { class: "note warn" }, "Phone number, discovery and booking buttons are hidden. Visitors see the fully booked notice and the waitlist form. Also pause your Google booking page: its link still works for anyone who has it.") : null,
       st.k === "on" || st.k === "scheduled"
         ? el("button", { class: "btn", onclick: () => capSave(site.id, { manual_on: false, start_at: null, end_at: null }) }, "Open for requests now (clears the schedule)")
-        : el("button", { class: "btn primary", onclick: () => capSave(site.id, { manual_on: true }) }, "Set to at capacity now"),
+        : el("button", { class: "btn primary", onclick: () => capSave(target(), { manual_on: true }) }, S.cap.both !== false ? "Set both sites to at capacity now" : "Set to at capacity now"),
       el("h3", null, "Schedule (optional)"),
       el("label", null, el("span", { class: "muted", style: "display:block" }, "Starts"), sIn),
       el("label", null, el("span", { class: "muted", style: "display:block" }, "Ends (leave empty to stay at capacity until you open it)"), eIn),
@@ -1999,11 +2007,14 @@ function capScreen() {
         const sv = sIn.value, ev = eIn.value;
         if (ev && !sv) { S.cap.msg = "Add a start time or clear the end time."; render(); return; }
         if (sv && ev && new Date(ev) <= new Date(sv)) { S.cap.msg = "The end must be after the start."; render(); return; }
-        capSave(site.id, { start_at: sv ? new Date(sv).toISOString() : null, end_at: ev ? new Date(ev).toISOString() : null, reopen_date: dIn.value || null });
-      } }, "Save schedule and date"));
+        capSave(target(), { start_at: sv ? new Date(sv).toISOString() : null, end_at: ev ? new Date(ev).toISOString() : null, reopen_date: dIn.value || null });
+      } }, S.cap.both !== false ? "Save schedule and date for both sites" : "Save schedule and date"));
   });
   return shell(el("h1", null, "Site availability"),
     el("div", { class: "note" }, "Turn \"At capacity\" mode on or off for each site on its own. Times use this device's clock (Montreal). The site switches by itself at the scheduled times."),
+    el("label", { style: "display:flex;gap:10px;align-items:center;margin:8px 0" },
+      el("input", { type: "checkbox", checked: S.cap.both !== false, onchange: e => { S.cap.both = e.target.checked; render(); } }),
+      el("span", null, "Same schedule for both sites (Seniors and Business). Untick to set each site on its own. \"Open for requests now\" always acts on one site.")),
     S.cap.msg ? el("div", { class: "note", role: "status" }, S.cap.msg) : null,
     S.cap.status === "loading" ? el("p", { class: "muted" }, "Loading...") : null,
     S.cap.status === "error" ? el("button", { class: "btn", onclick: () => { S.cap.status = "idle"; capLoad(); } }, "Try again") : null,
@@ -3688,9 +3699,12 @@ function homeScreen() {
     secHead("Settings and backup", ""),
     el("button", { class: "btn", style: "text-align:left", onclick: () => { S.cap.status = "idle"; S.cap.msg = ""; S.screen = "cap"; render(); window.scrollTo(0, 0); capLoad(); } },
       el("span", { style: "display:block;font-weight:700" }, "Site availability"),
-      S.cap.rows ? CAP_SITES.filter(x => x.id === S.brand).map(x => { const k = capState(S.cap.rows[x.id], Date.now()).k; return el("span", { style: "display:flex;align-items:center;gap:10px;margin-top:6px;font-weight:600" },
-        el("span", { "aria-hidden": "true", style: "flex:none;width:16px;height:16px;border-radius:50%;background:" + { on: "#B42318", scheduled: "#B45309", off: "#14632F" }[k] }),
-        el("span", null, x.name.split(" ")[0] + ": " + { on: "AT CAPACITY", scheduled: "scheduled", off: "open" }[k])); }) : el("span", { class: "muted", style: "display:block;margin-top:4px;font-weight:400" }, "Loading...")),
+      S.cap.rows ? CAP_SITES.filter(x => x.id === S.brand).map(x => { const rw = S.cap.rows[x.id], k = capState(rw, Date.now()).k, reo = capReopen(rw), more = k === "scheduled" ? "Scheduled at capacity " + capWindow(rw) : k === "on" && rw && !rw.manual_on ? "At capacity " + capWindow(rw) : "";
+        return el("span", { style: "display:block;margin-top:6px" }, el("span", { style: "display:flex;align-items:center;gap:10px;font-weight:600" },
+          el("span", { "aria-hidden": "true", style: "flex:none;width:16px;height:16px;border-radius:50%;background:" + { on: "#B42318", scheduled: "#14632F", off: "#14632F" }[k] }),
+          el("span", null, x.name.split(" ")[0] + ": " + { on: "AT CAPACITY", scheduled: "open", off: "open" }[k])),
+          more ? el("span", { class: "muted", style: "display:block;font-weight:400;margin-top:2px" }, more) : null,
+          k === "on" && reo ? el("span", { class: "muted", style: "display:block;font-weight:400" }, "Reopens " + reo) : null); }) : el("span", { class: "muted", style: "display:block;margin-top:4px;font-weight:400" }, "Loading...")),
     el("button", { class: "btn", onclick: () => pickBackup(() => { S.screen = "sessions"; render(); window.scrollTo(0, 0); }) }, t("importBackup")),
     cloudLine(),
     el("div", { class: "note" }, t("standing")),
