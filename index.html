@@ -1541,6 +1541,7 @@ function leadsScreen() {
       el("textarea", { maxlength: "1500", rows: "3", "aria-label": "Note", placeholder: "Note (where you met, what they need)", style: "margin-top:6px", onchange: e => saveLead(r, { note: e.target.value }) }, l.note),
       el("input", { type: "text", maxlength: "80", value: l.ref, placeholder: (rf => rf && rf.auto ? "Referred by " + rf.name + " (from their link)" : "Referred by (client's name)")(leadReferrer(r)), "aria-label": "Referred by", style: "margin-top:6px", onchange: e => saveLead(r, { ref: e.target.value }) }),
       ["won", "after"].includes(st(r)) || l.code ? referralBox(r) : null,
+      ["won", "after"].includes(st(r)) ? el("button", { class: "btn sm", style: "margin-top:6px", onclick: () => lookalikeStart(r) }, "Find more like this client (AI)") : null,
       r.feas ? el("button", { class: "btn sm primary", onclick: () => openFeas(r) }, "Open feasibility check") : null,
       el("button", { class: "btn sm", style: "margin-top:6px", onclick: () => openIntakePrefill(r, "leads") }, "Pre-fill a session intake (AI)"),
       el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" },
@@ -1561,6 +1562,7 @@ function leadsScreen() {
       S.leadMsg ? el("div", { class: "note", role: "status", style: "margin-top:10px" }, S.leadMsg) : null),
     siteResults(),
     leadSources(),
+    leadOrigins(),
     referralSummary(),
     all.length ? filt : null, fu, sfl.bar,
     cards.length ? sfl.box : el("p", { class: "muted" }, all.length ? "Nothing in this view." : "No leads yet. Add one above or save a Feasibility check."),
@@ -2260,6 +2262,36 @@ function leadSources() {
   return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Where leads come from (" + rows.length + " website checks)"),
     el("p", { class: "muted", style: "margin:8px 0" }, "By channel: " + Object.keys(byChan).sort((a, b) => byChan[b] - byChan[a]).map(k => k + " " + byChan[k]).join(", ") + ". Uses the last 300 website messages."),
     ...list.map(o => el("p", { style: "margin:4px 0" }, el("strong", null, o.n + " "), label(o), o.booked ? " - " + o.booked + " booked or further" : "", o.won ? ", " + o.won + " won" : "")));
+}
+/* LEAD ORIGINS: every lead (both brands, archived too) grouped by where it came from: referral, a pitch you sent, a talk QR code, LinkedIn,
+   the blog, the website, the waitlist, or added by hand. Counts how many were reached (Invited to call or beyond), booked (call or session
+   booked or beyond) and won. Display only; reads the leads already saved. Recipe "Lead origins" in docs/common-edits.md. */
+const LO_ENG = ["contacted", "booked", "proposal", "won", "after"], LO_BOOK = ["booked", "proposal", "won", "after"], LO_WON = ["won", "after"];
+function leadOriginOf(r) {
+  if (leadReferrer(r)) return "Referral";
+  if (r.lead && r.lead.pitch) return "Pitch I sent";
+  const x = leadInquiry(r), src = x && x.extra ? String(x.extra.source || "").toLowerCase().split("/")[0] : "";
+  if (src === "qr") return "Talk QR code";
+  if (src === "linkedin") return "LinkedIn";
+  if (src === "imetrobert-blog") return "The blog";
+  if (/^wl-/.test(r.id)) return "Waitlist sign-up";
+  if (/^(wf|iq)-/.test(r.id)) return "Website";
+  return "Added by hand";
+}
+function leadOrigins() {
+  const recs = Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).filter(r => r.lead);
+  if (!recs.length) return null;
+  const g = {};
+  recs.forEach(r => {
+    const b = r.brand === "seniors" ? "Seniors" : "Business", o = leadOriginOf(r), s = r.lead.status || "new", e = g[b + "|" + o] || (g[b + "|" + o] = { b, o, n: 0, eng: 0, bk: 0, wn: 0 });
+    e.n++; if (LO_ENG.includes(s)) e.eng++; if (LO_BOOK.includes(s)) e.bk++; if (LO_WON.includes(s)) e.wn++;
+  });
+  const brands = ["Business", "Seniors"].filter(b => Object.values(g).some(e => e.b === b));
+  return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Which origin turns into clients (" + recs.length + " leads)"),
+    el("p", { class: "muted", style: "margin:8px 0" }, "Every lead by where it came from: how many you reached, how many booked a call or session, how many you won. With only a few leads in a row, treat it as a hint, not a result."),
+    ...brands.map(b => el("div", { style: "margin:8px 0" }, el("strong", null, b),
+      ...Object.values(g).filter(e => e.b === b).sort((x, y) => y.wn - x.wn || y.bk - x.bk || y.n - x.n).map(e =>
+        el("p", { style: "margin:4px 0" }, el("strong", null, e.n + " "), e.o + " - " + e.eng + " reached, " + e.bk + " booked, " + e.wn + " won")))));
 }
 async function inqAutoLeads() {
   const caps = loadCaps(), fresh = (S.cap.inq || []).filter(x => x.status === "new"), todo = fresh.filter(x => x.site === "business" && x.extra && x.extra.kind === "feasibility");
@@ -3488,6 +3520,17 @@ function fdRead(text, brand) {
   });
   if (!out.length) throw new Error("The list had no usable names. In the AI chat say: \"Send the list again with a name and a website for each\", then copy that.");
   return out.slice(0, 30);
+}
+/* LOOKALIKE FINDER: from a won lead, open the Prospect finder form already filled in to find organizations like that client. No new prompt:
+   it writes the "Anything else" note of the finder form (the finder's own prompt, rules and list handling do the rest). Recipe "Lookalike finder". */
+function lookalikeStart(r) {
+  fdLoad();
+  const l = r.lead || {}, po = l.pitch && l.pitch.o, brand = r.brand === "seniors" ? "seniors" : "business", kind = po && po.industry ? String(po.industry) : "", site = po && po.url ? String(po.url) : "";
+  FD.f.brand = brand;
+  if (kind && fdTypes(brand).includes(kind)) FD.f.types = kind;
+  if (!String(FD.f.area || "").trim()) FD.f.area = "Montréal";
+  FD.f.notes = ("Similar to my client " + String(r.name || "").trim() + (kind ? " (" + kind + ")" : "") + (site ? ", website " + site : "") + ": same kind, about the same size, nearby. Not them.").slice(0, 300);
+  FD.stage = "form"; FD.prompt = ""; FD.reply = ""; FD.err = ""; FD.msg = "Filled in from " + (r.name || "your client") + ". Check the area, then continue."; S.screen = "finder"; render(); window.scrollTo(0, 0);
 }
 function fdSend() {
   const ids = FD.items.filter(x => x.sel && !x.done && !fdInLeads(x)).map(x => x.id);

@@ -27,6 +27,8 @@ Style helpers: `el()` builds DOM, `S` is the state object, `render()` redraws, `
 
 - Intake pre-fill (lead + assets -> one AI prompt -> JSON reply fills the session intake): block `INTAKE PRE-FILL` in `index.html`, recipe "Intake pre-fill" in `docs/common-edits.md`; test `python3 scripts/test_intake_prefill.py` (by hand).
 
+- Lead origins card and Lookalike finder (a button on won leads that fills the Prospect finder): recipes "Lead origins" and "Lookalike finder" in `docs/common-edits.md`; test `python3 scripts/test_lead_origins.py` (by hand).
+
 ## Checks and automation (GitHub Actions: Maintain)
 
 `python3 scripts/check_toolkit.py` (JavaScript syntax of the app, migration grants, FX_PRICE and booking link equal the Business site) and
