@@ -2022,6 +2022,38 @@ function capScreen() {
     el("button", { class: "btn", onclick: () => { S.screen = "wait"; render(); window.scrollTo(0, 0); } }, "Open the waitlist"),
     el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
 }
+/* MONDAY DIGEST switch: the weekly GitHub job (scripts/weekly-digest.mjs) emails what needs you only while digest_settings.enabled is true.
+   This screen flips that one row and shows when it last sent. Setup and recipe: docs/weekly-digest.md, migration/digest_settings.sql. */
+const DG = { status: "idle", row: null, msg: "" };
+async function digestLoad() {
+  if (S.auth.status !== "in" || DG.status === "loading") return; DG.status = "loading";
+  const r = await sbReq("GET", "digest_settings?key=eq.weekly_digest&select=*");
+  if (r.ok && Array.isArray(r.json)) { DG.row = r.json[0] || null; DG.status = "ok"; DG.msg = ""; }
+  else { DG.status = "error"; DG.msg = capErr(r).replace("site_capacity.sql", "digest_settings.sql"); }
+  if (["home", "digest"].includes(S.screen)) render();
+}
+async function digestSet(on) {
+  DG.msg = "Saving..."; render();
+  const r = await sbReq("POST", "digest_settings?on_conflict=key", [{ key: "weekly_digest", enabled: on, updated_at: new Date().toISOString() }], "resolution=merge-duplicates,return=representation");
+  if (r.ok && Array.isArray(r.json) && r.json[0]) { DG.row = Object.assign({}, DG.row, r.json[0]); DG.status = "ok"; DG.msg = on ? "Monday digest is ON. The next one arrives Monday morning." : "Monday digest is OFF. Nothing will be sent until you turn it on."; }
+  else DG.msg = "Not saved. " + capErr(r).replace("site_capacity.sql", "digest_settings.sql");
+  render();
+}
+function digestScreen() {
+  const row = DG.row, on = !!(row && row.enabled), known = DG.status === "ok" && row, col = known ? (on ? "#14632F" : "#6B7280") : "#B45309";
+  const last = row && row.last_sent_at ? capFmt(row.last_sent_at) : "never";
+  return shell(el("h1", null, "Monday digest"),
+    el("div", { class: "note" }, "Every Monday morning you get one email: leads to follow up, new website messages, unpaid invoices, talks coming up and site availability. It needs a one-time setup (docs/weekly-digest.md); this switch turns it on or off."),
+    DG.msg ? el("div", { class: "note", role: "status" }, DG.msg) : null,
+    DG.status === "loading" ? el("p", { class: "muted" }, "Loading...") : null,
+    DG.status === "error" ? el("button", { class: "btn", onclick: () => { DG.status = "idle"; digestLoad(); } }, "Try again") : null,
+    known ? el("div", { class: "card", style: "border-left:10px solid " + col },
+      el("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, el("h2", { style: "margin:0;flex:1" }, "Weekly email"),
+        el("span", { class: "vd", style: "background:" + col + ";color:#fff;border-color:" + col }, on ? "ON" : "OFF")),
+      el("p", { class: "muted", style: "margin:4px 0 8px" }, "Last sent: " + last + (row.last_status ? " (" + row.last_status + ")" : "")),
+      on ? el("button", { class: "btn", onclick: () => digestSet(false) }, "Turn the Monday digest off") : el("button", { class: "btn primary", onclick: () => digestSet(true) }, "Turn the Monday digest on")) : null,
+    el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
+}
 /* "New since you last looked" cues on the home screen. Each section is marked seen when you open it. */
 const seenGet = k => { try { return Number(localStorage.getItem("awr_seen_" + k)) || 0; } catch (e) { return 0; } };
 const seenSet = (k, v) => { try { if (v > seenGet(k)) localStorage.setItem("awr_seen_" + k, String(v)); } catch (e) {} };
@@ -3705,6 +3737,11 @@ function homeScreen() {
           el("span", null, x.name.split(" ")[0] + ": " + { on: "AT CAPACITY", scheduled: "open", off: "open" }[k])),
           more ? el("span", { class: "muted", style: "display:block;font-weight:400;margin-top:2px" }, more) : null,
           k === "on" && reo ? el("span", { class: "muted", style: "display:block;font-weight:400" }, "Reopens " + reo) : null); }) : el("span", { class: "muted", style: "display:block;margin-top:4px;font-weight:400" }, "Loading...")),
+    el("button", { class: "btn", style: "text-align:left", onclick: () => { DG.status = DG.status === "ok" ? "ok" : "idle"; DG.msg = ""; S.screen = "digest"; render(); window.scrollTo(0, 0); if (DG.status !== "ok") digestLoad(); } },
+      el("span", { style: "display:block;font-weight:700" }, "Monday digest"),
+      el("span", { style: "display:flex;align-items:center;gap:10px;margin-top:6px;font-weight:600" },
+        el("span", { "aria-hidden": "true", style: "flex:none;width:16px;height:16px;border-radius:50%;background:" + (DG.status === "ok" && DG.row ? (DG.row.enabled ? "#14632F" : "#6B7280") : "#B45309") }),
+        el("span", null, DG.status === "ok" && DG.row ? "Weekly email: " + (DG.row.enabled ? "ON" : "OFF") : "Weekly email: tap to set up"))),
     el("button", { class: "btn", onclick: () => pickBackup(() => { S.screen = "sessions"; render(); window.scrollTo(0, 0); }) }, t("importBackup")),
     cloudLine(),
     el("div", { class: "note" }, t("standing")),
@@ -4619,8 +4656,8 @@ function render() {
   const root = document.getElementById("root");
   if (S.auth.status === "checking") { root.replaceChildren(shell(el("p", { class: "muted", style: "margin-top:40px;text-align:center" }, t("checking")))); return; }
   if (S.auth.status !== "in") { root.replaceChildren(loginScreen()); return; }
-  if (!Cloud.started) { Cloud.started = true; setTimeout(() => Cloud.sync(), 300); setTimeout(() => { capLoad(); wlLoad(); inqLoad(); svLoad(); }, 900); }
-  const screens = { intake: intakeScreen, hub: hubScreen, composer: composerScreen, import: importScreen, edit: editScreen, sessions: sessionsScreen, feas: feasScreen, wspreview: wsScreen, talks: talksScreen, pitch: ptScreen, finder: fdScreen, reply: rpScreen, ipre: ipScreen, flyer: flyerScreen, testimonials: tmScreen, leads: leadsScreen, cap: capScreen, analytics: analyticsScreen, surveys: surveysScreen, svadd: svAddScreen, wait: waitScreen, inq: inqScreen };
+  if (!Cloud.started) { Cloud.started = true; setTimeout(() => Cloud.sync(), 300); setTimeout(() => { capLoad(); wlLoad(); inqLoad(); svLoad(); digestLoad(); }, 900); }
+  const screens = { intake: intakeScreen, hub: hubScreen, composer: composerScreen, import: importScreen, edit: editScreen, sessions: sessionsScreen, feas: feasScreen, wspreview: wsScreen, talks: talksScreen, pitch: ptScreen, finder: fdScreen, reply: rpScreen, ipre: ipScreen, flyer: flyerScreen, testimonials: tmScreen, leads: leadsScreen, cap: capScreen, digest: digestScreen, analytics: analyticsScreen, surveys: surveysScreen, svadd: svAddScreen, wait: waitScreen, inq: inqScreen };
   root.replaceChildren(...[(screens[S.screen] || homeScreen)(), S.modal && S.screen === "edit" ? leaveModal() : null].filter(Boolean));
   const hd = document.querySelector("header.top"); if (hd) document.documentElement.style.setProperty("--hh", hd.offsetHeight + "px"); /* the Start/Save bar sticks just under the header */
 }

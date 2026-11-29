@@ -29,6 +29,8 @@ Style helpers: `el()` builds DOM, `S` is the state object, `render()` redraws, `
 
 - Lead origins card and Lookalike finder (a button on won leads that fills the Prospect finder): recipes "Lead origins" and "Lookalike finder" in `docs/common-edits.md`; test `python3 scripts/test_lead_origins.py` (by hand).
 
+- Monday digest (weekly email, on/off switch in Settings and backup): `docs/weekly-digest.md`; script `scripts/weekly-digest.mjs`; tests `node scripts/test_weekly_digest.mjs` and `python3 scripts/test_digest_switch.py` (by hand). The job needs 7 GitHub secrets (listed in the doc); it sends nothing if the switch is off or unreadable.
+
 ## Checks and automation (GitHub Actions: Maintain)
 
 `python3 scripts/check_toolkit.py` (JavaScript syntax of the app, migration grants, FX_PRICE and booking link equal the Business site) and

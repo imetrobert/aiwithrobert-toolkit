@@ -1,0 +1,37 @@
+name: Monday digest
+
+# Emails one summary of what needs you (leads, invoices, talks, site availability).
+# Turn it off from the toolkit (Settings and backup, Monday digest) or here: Actions, Monday digest, "..." menu, Disable workflow.
+# Needs these repository secrets (same values as the ETF tracker repo): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, EMAILJS_SERVICE_ID,
+# EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY, NOTIFY_EMAIL. Details: docs/weekly-digest.md
+
+on:
+  schedule:
+    - cron: '7 12 * * 1'   # Mondays 12:07 UTC (7:07 or 8:07 in Montreal)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Print the email in the log instead of sending it'
+        type: boolean
+        default: true
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build and send the digest
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          EMAILJS_SERVICE_ID: ${{ secrets.EMAILJS_SERVICE_ID }}
+          EMAILJS_TEMPLATE_ID: ${{ secrets.EMAILJS_TEMPLATE_ID }}
+          EMAILJS_PUBLIC_KEY: ${{ secrets.EMAILJS_PUBLIC_KEY }}
+          EMAILJS_PRIVATE_KEY: ${{ secrets.EMAILJS_PRIVATE_KEY }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          if [ "$DRY" = "true" ]; then node scripts/weekly-digest.mjs --dry-run; else node scripts/weekly-digest.mjs; fi
