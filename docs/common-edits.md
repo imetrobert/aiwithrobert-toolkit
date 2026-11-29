@@ -210,6 +210,3 @@ Card "Which origin turns into clients" on the Leads screen, built by `leadOrigin
 
 ## Lookalike finder (find more clients like a won one)
 Button "Find more like this client (AI)" on a Won or After-session lead card calls `lookalikeStart(r)` (grep it, just before `fdSend`). It opens the Prospect finder form with the brand, the kind (from the pitch's industry, if known), the area (kept, else Montréal) and the "Anything else" note filled in ("Similar to my client X ..."). Nothing new is sent anywhere: the finder's own prompt, rules, paste step and prospect list do the rest. To change the wording of the note, edit the one `FD.f.notes = ...` line. Test: `python3 scripts/test_lead_origins.py`.
-
-## Monday digest (weekly email) and its on/off switch
-Everything is in `docs/weekly-digest.md` (setup, turning it off, what each section counts, how to add a section). Code: `scripts/weekly-digest.mjs`, `.github/workflows/weekly-digest.yml`; the switch screen is `digestScreen` in index.html (grep `MONDAY DIGEST`), table `digest_settings` (`migration/digest_settings.sql`).
