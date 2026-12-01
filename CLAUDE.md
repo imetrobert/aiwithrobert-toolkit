@@ -39,3 +39,5 @@ drifted (usually a price). The same workflow commits the refreshed `docs/code-ma
 
 `docs/common-edits.md` (recipes), `docs/code-map.md` (generated map), `docs/business-lead-process.md` (sales process, reply templates, feasibility and
 Leads pipeline), `docs/at-capacity.md` (capacity mode), `README.md` (setup, cloud sync).
+
+Decisions and history (why things are the way they are; read only when asked why or before reversing a decision): `docs/HISTORY.md`.
