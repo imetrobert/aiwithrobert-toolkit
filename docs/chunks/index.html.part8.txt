@@ -1,4 +1,11 @@
-[index.html lines 1473-1704; generated piece, edit index.html itself]
+[index.html lines 1468-1705; generated piece, edit index.html itself]
+async function leadsFollowUp(rows) {
+  const ppl = b => rows.filter(r => r.brand === b).map(r => { const c = r.lead.contact || "", e = (c.match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0], w = c.split("·")[0].trim(); return { name: /@/.test(w) || !w ? r.name : w, email: e, lang: r.lang }; }).filter(x => x.email);
+  const parts = ["business", "seniors"].map(b => [b, ppl(b)]).filter(x => x[1].length);
+  if (!parts.length) return "No one shown has an email address.";
+  const text = parts.map(([b, p]) => (parts.length > 1 ? "===== " + (b === "seniors" ? "SENIORS" : "BUSINESS") + " (send these separately) =====\n\n" : "") + agentBatch("reopen", p, b)).join("\n\n\n");
+  return (await copyText(text)) ? "Follow-up copied for " + parts.reduce((n, x) => n + x[1].length, 0) + " people. Paste it into your email agent." : "Could not copy.";
+}
 async function leadsMarkInvited(rows) {
   if (!rows.length) return "No one shown.";
   if (!(await askBox("Mark " + rows.length + " waitlist lead" + (rows.length === 1 ? "" : "s") + " as invited? Do this after your email agent has sent the follow-up.", [["Yes, they were sent", 1, true]]))) return "";
@@ -230,4 +237,3 @@ const CAPS_BUILTIN = {
     img: { chatgpt: { v: "yes", s: "https://overchat.ai/ai-hub/chatgpt-plus-vs-chatgpt-pro", c: "sourced" }, claude: { v: "no", n: "Makes documents, charts and diagrams but not photo-style images.", c: "general" }, gemini: { v: "yes", s: "https://gemini.google/fm/subscriptions/?hl=en-GB", c: "sourced" }, copilot: { v: "unknown", n: "Not confirmed. Verify before promising." } },
     office: { chatgpt: { v: "partial", n: "Can produce files from chat, quality varies. Check results.", c: "general" }, claude: { v: "yes", n: "Creates Excel, PowerPoint and Word files.", s: "https://ai.zenken.co.jp/en/post/claude-plan-comparison/", c: "sourced" }, gemini: { v: "partial", n: "Builds in Google Docs, Sheets and Slides, then can export.", s: "https://9to5google.com/2026/03/17/google-ai-pro-ultra-features", c: "sourced" }, copilot: { v: "yes", n: "Inside Word, Excel and PowerPoint.", s: "https://www.microsoft.com/en-US/microsoft-365-copilot/business", c: "sourced" } },
     web: { chatgpt: { v: "yes", n: "Deep Research.", s: "https://www.zapier.com/blog/chatgpt-plus", c: "sourced" }, claude: { v: "yes", n: "Research mode.", s: "https://claude.com/", c: "sourced" }, gemini: { v: "yes", n: "Deep Research.", s: "https://gemini.google/fm/subscriptions/?hl=en-GB", c: "sourced" }, copilot: { v: "yes", n: "Researcher agent.", s: "https://www.trustedtechteam.com/blogs/microsoft-365/microsoft-365-copilot-business-everything-you-need-to-know", c: "sourced" } },
-    team: { chatgpt: { v: "partial", n: "Plus is personal. Shared workspace needs ChatGPT Team seats.", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "partial", n: "Plus is personal. Claude Team has a 5-seat minimum.", s: "https://aherisystems-com.pages.dev/tools/claude/features", c: "sourced" }, gemini: { v: "partial", n: "AI Pro is personal (sharing with up to 5 family members). Business teams use Workspace plans.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "yes", n: "Per-user licences, up to 300 users.", s: "https://samexpert.com/microsoft-365-copilot-licensing/", c: "sourced" } },

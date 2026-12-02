@@ -1,4 +1,4 @@
-[index.html lines 4371-4582; generated piece, edit index.html itself]
+[index.html lines 4386-4597; generated piece, edit index.html itself]
 const svEmpty = () => ({ workshop_date: todayStr(), workshop_location: "", first_name: "", last_name: "", email: "", phone: "", address: "", age_range: "", preferred_language: "", gender: "", tech_comfort: "", tech_interest: "", ai_interest: "", topics: [], topics_other: "", learning_format: "", zoom_comfort: "", online_preference: "", ongoing_support: [], enjoyed_most: "", next_topic_comments: "", wants_newsletter: false, low_confidence_fields: [] });
 const svState = () => S.sv || (S.sv = { rows: null, status: "idle", msg: "", q: "", stage: "start", files: [], items: [], idx: 0, form: null, err: "", log: "", paste: "", keyOpen: false });
 const SV_PROMPT = `You are extracting data from a handwritten survey form for "AI with Robert" workshops. The form is filled in by hand by senior citizens, so marks are often shaky, oversized, uneven, or drawn slightly outside the lines. Read carefully and go strictly by which shape a mark physically overlaps, never by assumptions about layout or reading order.

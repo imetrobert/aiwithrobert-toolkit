@@ -1,4 +1,4 @@
-[index.html lines 2722-2910; generated piece, edit index.html itself]
+[index.html lines 2737-2925; generated piece, edit index.html itself]
   return qrcode; })();
 const TALK_ST = [["idea", "Idea"], ["pitched", "Pitched"], ["confirmed", "Confirmed"], ["delivered", "Delivered"], ["followed", "Follow-up done"], ["declined", "Declined"]];
 const cleanTalk = d => {

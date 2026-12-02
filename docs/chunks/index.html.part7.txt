@@ -1,4 +1,4 @@
-[index.html lines 1257-1472; generated piece, edit index.html itself]
+[index.html lines 1257-1467; generated piece, edit index.html itself]
 function backupText(list) { return JSON.stringify({ app: "awr-toolkit", backup_version: 2, exported_at: new Date().toISOString(), sessions: list }, null, 1); }
 function importBackup(text) {
   if (!text || text.length > LIMITS.backup) return { errors: [t("b_big")] };
@@ -171,16 +171,18 @@ function leadNext(r, cur) {
     el("span", { style: "flex:1 1 100%;font-weight:600" }, (a[k] ? "\u2713 " : "") + label + (a[k] ? ": sent " + a[k] : due.includes(k) ? ": due now" : ": suggested " + fmtDay(t0 + d * 864e5))),
     a[k] ? go("Undo", () => saveLead(r, { after: Object.assign({}, a, { [k]: "" }) })) : [mail("Copy email", k), go("Mark sent", () => saveLead(r, { after: Object.assign({}, a, { [k]: todayStr() }) }))])); };
   /* Opens a new invoice in the invoicing app with this client filled in (read by applyLeadParams() in that app's InvoiceForm.jsx). */
-  const invoiceUrl = "https://invoices.aiwithrobert.com/#/invoice/new?" + new URLSearchParams({ brand: r.brand, lead_name: person || "", lead_email: email, lead_org: biz && r.name && r.name !== person ? r.name : "", lead_lang: r.lang === "fr" ? "fr" : "en" }).toString();
-  const inv = el("a", { class: "btn sm primary", href: invoiceUrl, target: "_blank", rel: "noopener", style: "text-decoration:none" }, "Create invoice");
+  const qp = biz && r.feas ? fxQuoteParams(r.feas) : null;
+  const invoiceUrl = "https://invoices.aiwithrobert.com/#/invoice/new?" + new URLSearchParams(Object.assign({ brand: r.brand, lead_name: person || "", lead_email: email, lead_org: biz && r.name && r.name !== person ? r.name : "", lead_lang: r.lang === "fr" ? "fr" : "en" },
+    qp ? { quote: qp.quote, discount: String(qp.discount) } : {})).toString();
+  const inv = el("a", { class: "btn sm primary", href: invoiceUrl, target: "_blank", rel: "noopener", style: "text-decoration:none" }, qp ? "Create invoice (quoted " + money(qp.total).replace(" CAD", "") + " filled in)" : "Create invoice");
   const N = (biz ? {
     new: ["Run the feasibility check for this lead.", [go("Start feasibility check", () => leadToFeas(r), true)]],
     checked: ["The check is done. Invite them to a free 15-minute call. (The website already showed them the booking button.)", [mail("Copy invitation email", "invite"), move("Mark invited", "contacted"), move("Call booked", "booked")]],
     waiting: ["On the waitlist. Nothing to do until a spot opens, then send the follow-up.", [mail("Copy follow-up email", "reopen"), move("Mark invited", "contacted")]],
     contacted: ["Invited. When the booking arrives in your calendar, mark the call.", [move("Call booked", "booked", true)]],
     booked: ["After the call, build the proposal from the saved check.", [r.feas ? go("Open check and build proposal", () => openFeas(r), true) : go("Start feasibility check", () => leadToFeas(r), true), move("Proposal sent", "proposal")]],
-    proposal: ["Proposal sent. Record the outcome.", [move("Won", "won", true), go("Lost", () => changeStage(r, "lost"))]],
-    won: ["Won. Create the invoice (the button opens a new invoice with the client filled in). After the work is delivered, start the follow-up.", [inv, move("Start after-session follow-up", "after")]],
+    proposal: ["Proposal sent. Record the outcome. When they accept, tap Won: the invoice button then fills in the quoted lines.", [move("Won", "won", true), go("Lost", () => changeStage(r, "lost"))]],
+    won: ["Won. Create the invoice: it opens with the client and, when a check is saved, the quoted lines and bundle saving filled in (check before sending). After the work is delivered, start the follow-up.", [inv, move("Start after-session follow-up", "after")]],
     after: ["After the session: thank them, ask for a review or testimonial, then check in about a month later. Archive the lead when all three are sent.", [afterRows(), go("Save a testimonial reply", () => tmStart(r))]],
     lost: ["Closed as lost. Archive it when you no longer need it.", []]
   } : {
@@ -208,10 +210,3 @@ function leadNext(r, cur) {
   return el("div", { class: "pnext" }, el("div", { style: "font-weight:700;color:var(--navy)" }, "Next step"), el("div", { style: "margin:2px 0 8px" }, N[0]), el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, N[1], rbtn), msg, fuBox, back);
 }
 /* Follow-up for everyone shown under the "On waitlist" filter: one paste per brand for the email agent, then mark them invited. */
-async function leadsFollowUp(rows) {
-  const ppl = b => rows.filter(r => r.brand === b).map(r => { const c = r.lead.contact || "", e = (c.match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0], w = c.split("·")[0].trim(); return { name: /@/.test(w) || !w ? r.name : w, email: e, lang: r.lang }; }).filter(x => x.email);
-  const parts = ["business", "seniors"].map(b => [b, ppl(b)]).filter(x => x[1].length);
-  if (!parts.length) return "No one shown has an email address.";
-  const text = parts.map(([b, p]) => (parts.length > 1 ? "===== " + (b === "seniors" ? "SENIORS" : "BUSINESS") + " (send these separately) =====\n\n" : "") + agentBatch("reopen", p, b)).join("\n\n\n");
-  return (await copyText(text)) ? "Follow-up copied for " + parts.reduce((n, x) => n + x[1].length, 0) + " people. Paste it into your email agent." : "Could not copy.";
-}

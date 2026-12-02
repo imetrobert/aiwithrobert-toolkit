@@ -1,4 +1,4 @@
-[index.html lines 3589-3807; generated piece, edit index.html itself]
+[index.html lines 3604-3822; generated piece, edit index.html itself]
 function ptNext() {
   PT.qi++; const id = PT.queue[PT.qi], it = id && FD.items.find(x => x.id === id);
   if (!it) { PT.queue = []; PT.qi = -1; PT.curId = null; FD.msg = "That was the last ticked prospect."; S.screen = "finder"; render(); window.scrollTo(0, 0); return; }

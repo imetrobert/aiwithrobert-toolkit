@@ -1,4 +1,4 @@
-[index.html lines 2333-2551; generated piece, edit index.html itself]
+[index.html lines 2348-2566; generated piece, edit index.html itself]
 async function inqAutoLeads() {
   const caps = loadCaps(), fresh = (S.cap.inq || []).filter(x => x.status === "new"), todo = fresh.filter(x => x.site === "business" && x.extra && x.extra.kind === "feasibility");
   let made = 0;

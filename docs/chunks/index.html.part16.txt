@@ -1,4 +1,4 @@
-[index.html lines 3067-3267; generated piece, edit index.html itself]
+[index.html lines 3082-3282; generated piece, edit index.html itself]
 const ipScrub = s => String(s || "").replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email removed]").replace(/\+?\d[\d\s().-]{7,}\d/g, "[number removed]");
 function ipLeads() { return Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).filter(r => (r.lead || r.feas) && !(r.lead && r.lead.archived)).sort((a, b) => (b.updated || 0) - (a.updated || 0)); }
 function openIntakePrefill(r, from) {

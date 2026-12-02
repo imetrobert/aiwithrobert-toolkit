@@ -1,4 +1,4 @@
-[index.html lines 1881-2140; generated piece, edit index.html itself]
+[index.html lines 1896-2155; generated piece, edit index.html itself]
 function fxDocBuild(kind, lang) {
   const f = S.feasSaved, caps = loadCaps(), tool = f && caps.tools.find(x => x.id === f.tool);
   if (!tool) return null;

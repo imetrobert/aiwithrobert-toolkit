@@ -1,4 +1,5 @@
-[index.html lines 1705-1880; generated piece, edit index.html itself]
+[index.html lines 1706-1895; generated piece, edit index.html itself]
+    team: { chatgpt: { v: "partial", n: "Plus is personal. Shared workspace needs ChatGPT Team seats.", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "partial", n: "Plus is personal. Claude Team has a 5-seat minimum.", s: "https://aherisystems-com.pages.dev/tools/claude/features", c: "sourced" }, gemini: { v: "partial", n: "AI Pro is personal (sharing with up to 5 family members). Business teams use Workspace plans.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "yes", n: "Per-user licences, up to 300 users.", s: "https://samexpert.com/microsoft-365-copilot-licensing/", c: "sourced" } },
     priv: { chatgpt: { v: "partial", n: "Team plans do not train on business data by default. No plan makes anyone Law 25 compliant.", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "partial", n: "Check the data and training settings. No plan makes anyone Law 25 compliant.", c: "general" }, gemini: { v: "partial", n: "Google says Gemini in Workspace apps does not train on your content. No plan makes anyone Law 25 compliant.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "partial", n: "Enterprise data protection keeps prompts inside the Microsoft 365 boundary. Still needs the client's privacy review.", s: "https://www.microsoft.com/en-za/microsoft-365-copilot/business", c: "sourced" } },
     cost: { chatgpt: { v: "yes", n: "$20 USD (Team about $25 to $30).", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "yes", n: "$20 USD.", s: "https://claude.com/pricing/pro", c: "sourced" }, gemini: { v: "yes", n: "$19.99 USD.", s: "https://techcabal.com/2026/06/05/google-ai-subscription-plans-explained/", c: "sourced" }, copilot: { v: "partial", n: "About $21 USD per user plus a Microsoft 365 Business plan (bundles about $27 to $43).", s: "https://samexpert.com/microsoft-365-copilot-licensing/", c: "sourced" } }
   }
@@ -60,6 +61,19 @@ function fxLines(f, ev) {
   return L;
 }
 const money = n => "$" + Math.round(n).toLocaleString("en-CA") + " CAD";
+/* Quote -> invoice (2026-12-01): the proposal's price lines as invoicing-app service ids, so "Create invoice" on a
+   won lead opens a new invoice with the quoted lines and bundle saving filled in. Ids must match BUSINESS_SERVICES in
+   the invoicing repo (src/lib/services.js); read by quoteLines() in its InvoiceForm.jsx. */
+function fxQuoteParams(f) {
+  const caps = loadCaps(), tool = f && caps.tools.find(x => x.id === f.tool);
+  if (!tool) return null;
+  const Q = fxLines(f, fxEval(caps, tool.id, f.reqs)), parts = [];
+  if (Q.assess) parts.push((f.users <= FX_PRICE.assessSmallMax ? "biz-assessment-small" : "biz-assessment-large") + "*1");
+  if (f.flows) parts.push("biz-workflow*" + f.flows);
+  if (Q.cond) parts.push("biz-condition*" + (Q.n * f.flows));
+  if (Q.train) { parts.push("biz-training*1"); const extra = Math.max(0, f.train - FX_PRICE.trainingIncluded); if (extra) parts.push("biz-training-extra*" + extra); }
+  return parts.length ? { quote: parts.join(","), discount: Q.saving || 0, total: Q.total } : null;
+}
 function fxCost(tool, users, rate) {
   if (!tool.usd) return null;
   let lo = tool.usd[0], hi = tool.usd[1];
