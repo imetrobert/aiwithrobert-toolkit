@@ -1,0 +1,163 @@
+[index.html lines 3401-3562; generated piece, edit index.html itself]
+function ptScreen() {
+  const o = PT.o, say = m => { PT.msg = m; render(); }, go = st => { PT.stage = st; PT.err = ""; PT.msg = ""; render(); window.scrollTo(0, 0); };
+  const lab = (label, ...kids) => el("label", { class: "muted", style: "display:block;margin:10px 0 2px" }, label, ...kids);
+  const inp = (label, key, attrs) => lab(label, el("input", Object.assign({ type: "text", value: o[key] || "", style: "display:block;width:100%;margin-top:2px", onchange: e => { o[key] = e.target.value; } }, attrs || {})));
+  const banner = PT.msg ? el("div", { class: "note", role: "status" }, PT.msg) : null, errBox = PT.err ? el("div", { class: "note warn", role: "alert" }, PT.err) : null;
+  const sen = o.brand === "seniors";
+  const head = [el("h1", null, "Pitch builder"), el("p", { class: "muted" }, "Find clients: paste what a local business or an organization serving seniors says about itself, get a one-page pitch in English and French with the right branding, a plain-text email and a LinkedIn message. Free AI chat does the writing; nothing is sent from here.")];
+  if (PT.queue.length) head.push(el("div", { class: "note", role: "status" }, "From your prospect list: " + (PT.qi + 1) + " of " + PT.queue.length + ". ", el("button", { class: "btn sm", onclick: () => { S.screen = "finder"; render(); window.scrollTo(0, 0); } }, "Back to the list")));
+  if (PT.stage === "form") {
+    const logoBox = el("div", null, o.logo ? el("img", { src: o.logo, alt: "Their logo", style: "display:block;max-height:60px;max-width:200px;margin:6px 0;background:#fff;border:1px solid #d9dee5;border-radius:6px;padding:4px" }) : null,
+      lab("Their logo (optional, a picture saved from their website; used only in this one pitch)", el("input", { type: "file", accept: "image/*", style: "display:block;margin-top:4px", onchange: e => { const f = e.target.files && e.target.files[0]; ptLogoFile(f, (u, m) => { o.logo = u; PT.err = m; render(); }); } })),
+      o.logo ? el("button", { class: "btn sm", onclick: () => { o.logo = ""; render(); } }, "Remove logo") : null,
+      !o.logo && o.logoUrl ? el("p", { class: "muted", style: "margin:6px 0 0;font-size:13px" }, "The finder found a logo link. If it did not load by itself: ", el("a", { href: o.logoUrl, target: "_blank", rel: "noopener" }, "open their logo"), ", press and hold the picture, choose Save to Photos, then pick it above. Check it is really theirs.") : null);
+    return shell(...head, banner, errBox, el("div", { class: "card" },
+      el("h2", { style: "margin-top:0" }, "1. The prospect"),
+      el("div", { class: "seg", role: "group", "aria-label": "Who is this pitch for", style: "margin-bottom:6px" }, [["business", "Business (AI with Robert for Business)"], ["seniors", "Seniors organization (workshops)"]].map(([k, n]) => el("button", { "aria-pressed": String(o.brand === k), onclick: () => { if (o.brand !== k) { o.brand = k; o.industry = ""; PT.err = ""; render(); } } }, n))),
+      inp(sen ? "Organization name" : "Business name", "company", { maxlength: "80", placeholder: sen ? "For example: Biblioth\u00E8que Exemple" : "For example: Clinique dentaire Exemple" }), inp("Website address (optional)", "url", { maxlength: "200", type: "url", inputmode: "url", placeholder: "https://" }),
+      lab(sen ? "Type of organization" : "Type of business", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { o.industry = e.target.value; } }, (sen ? PT_INDUSTRY_S : PT_INDUSTRY).map(([v, n]) => el("option", Object.assign({ value: v }, o.industry === v ? { selected: "" } : {}), n)))),
+      inp((sen ? "Contact first name (optional, for example the programs coordinator)" : "Contact first name (optional)"), "first", { maxlength: "40" }), inp("Contact email (optional, only if it is published for business)", "email", { maxlength: "120", type: "email", inputmode: "email" }),
+      lab("Your notes (optional): anything the website will not show, such as size, who you spoke to, or a site the chatbot cannot read. Only needed if you leave the website address empty", el("textarea", { rows: "3", maxlength: "3000", placeholder: "For example: two lawyers and an assistant; met the owner at a networking event", style: "display:block;width:100%;margin-top:2px", oninput: e => { o.text = e.target.value; } }, o.text)),
+      lab("Language of the pitch", el("select", { id: "pt-lang", style: "display:block;width:100%;margin-top:2px", onchange: e => { o.lang = e.target.value; } }, [["both", "English and French"], ["en", "English only"], ["fr", "French only"]].map(([v, n]) => el("option", Object.assign({ value: v }, o.lang === v ? { selected: "" } : {}), n)))),
+      logoBox,
+      el("button", { class: "btn primary", style: "margin-top:14px", onclick: () => {
+        if (!o.company.trim()) { PT.err = "Add the business name."; render(); return; }
+        if (o.text.trim().length < 60 && !/^https?:\/\/\S+\.\S+/i.test(o.url.trim())) { PT.err = "Add their website address so the chatbot can read it, or paste some text about them in the notes."; render(); return; }
+        const ls = document.getElementById("pt-lang"); if (ls && ["both", "en", "fr"].includes(ls.value)) o.lang = ls.value;
+        PT.prompt = ptPrompt(o); go("paste"); } }, "Make the chatbot prompt")));
+  }
+  if (PT.stage === "paste") {
+    return shell(...head, banner, errBox, el("div", { class: "card" },
+      el("h2", { style: "margin-top:0" }, "2. Ask a free AI chat"),
+      el("p", { class: "muted", style: "margin:0 0 6px" }, "Pitch language: " + ptLangs(o).map(x => PT_TXT[x].lang).join(" and ") + ". (Change it under Back to the details.)"),
+      el("p", null, "Copy the prompt, paste it into a free chat (Gemini, ChatGPT or Claude), then copy the whole reply and paste it below."),
+      el("textarea", { rows: "5", readonly: "", "aria-label": "Prompt", style: "display:block;width:100%;font-size:13px" }, PT.prompt),
+      el("button", { class: "btn sm primary", onclick: async () => say((await copyText(PT.prompt)) ? "Prompt copied. Paste it into your AI chat." : "Could not copy. Press and hold the text to copy it.") }, "Copy the prompt"),
+      lab("The AI's reply", el("textarea", { rows: "7", placeholder: "Paste the whole reply here", style: "display:block;width:100%;margin-top:2px", oninput: e => { PT.reply = e.target.value; } }, PT.reply)),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" },
+        el("button", { class: "btn primary", onclick: () => { try { PT.out = ptRead(PT.reply, o); } catch (e) { PT.err = e.message; render(); return; } PT.view = ptLangs(o)[0]; PT.pdf = {}; if (!PT.fixing) PT.leadId = null; PT.fixing = false; PT.follow = PT.follow || ptLocalDay(4); go("result"); } }, "Read the reply"),
+        el("button", { class: "btn", onclick: () => go("form") }, "Back to the details"))));
+  }
+  const langs = ptLangs(o), L = langs.includes(PT.view) ? PT.view : langs[0], d = PT.out[L], T = PT_TXT[L];
+  const seg = langs.length > 1 ? el("div", { class: "seg", role: "group", "aria-label": "Language" }, langs.map(x => el("button", { "aria-pressed": String(L === x), onclick: () => { PT.view = x; render(); } }, PT_TXT[x].lang))) : null;
+  const mail = ptEmail(o, d, L), sc = Math.min(1, (window.innerWidth - 48) / 794);
+  const pageBox = el("div", { style: "width:" + Math.round(794 * sc) + "px;height:" + Math.round(1123 * sc) + "px;overflow:hidden;border:1px solid #d9dee5;margin:8px 0" }, el("div", { style: "transform:scale(" + sc + ");transform-origin:0 0;width:794px;height:1123px" }, ptPage(o, d, L)));
+  const cp = (label, txt, ok) => el("button", { class: "btn sm", onclick: async () => say((await copyText(txt)) ? ok : "Could not copy.") }, label);
+  const flags = ptFlags(PT.out, o);
+  const flagBox = flags.length ? el("div", { class: "note warn", role: "alert" }, el("strong", null, "Check the wording before you send."),
+    el("ul", { style: "margin:6px 0 8px;padding-left:18px" }, flags.slice(0, 8).map(f => el("li", null, "\"" + f.word + "\" (" + f.L.toUpperCase() + "): " + f.line))),
+    el("p", { style: "margin:0 0 8px;font-size:13px" }, "These can read as a promise of results, or as clinical work. Edit them by hand, or copy a prompt that asks the chatbot to rewrite only these lines. Paste it into the SAME chat."),
+    el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, cp("Copy a fix prompt", ptFixPrompt(PT.out, o, flags), "Fix prompt copied. Paste it into the same AI chat, then use Paste the fixed reply."),
+      el("button", { class: "btn sm", onclick: () => { PT.fixing = true; PT.reply = ""; PT.err = ""; PT.msg = "Paste the corrected reply below."; PT.stage = "paste"; render(); window.scrollTo(0, 0); } }, "Paste the fixed reply"))) : null;
+  return shell(...head, banner, errBox, seg, flagBox,
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "3. Email (plain text)"),
+      el("p", { style: "margin:0;font-weight:700" }, "Subject: " + d.subject), el("pre", { style: "white-space:pre-wrap;word-break:break-word;font:inherit;margin:8px 0" }, mail),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, cp("Copy subject", d.subject, "Subject copied."), cp("Copy email", mail, "Email copied."), cp("Copy tracked link", ptLink(o, L), "Link copied.")),
+      el("p", { class: "muted", style: "margin:10px 0 0;font-size:13px" }, "Send it as plain text without attachments or images, so it is more likely to reach the inbox. Send the PDF after they reply or at the meeting. Only write to a business address that is published for business purposes, about something that matters to their work, and honour any \"no thanks\" (Canada's anti-spam law, CASL). Read it once before sending: nothing here is checked for facts.")),
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "LinkedIn message"), el("p", { style: "margin:0" }, d.linkedin), el("div", { style: "margin-top:8px" }, cp("Copy LinkedIn message", d.linkedin, "LinkedIn message copied."))),
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "One-page PDF (" + T.lang + ")"), pageBox,
+      el("button", { class: "btn primary", disabled: !!PT.busy, onclick: async () => { PT.busy = L; PT.msg = "Making the PDF..."; render(); try { const b = await ptPdf(o, d, L); if (PT.pdf[L]) URL.revokeObjectURL(PT.pdf[L]); PT.pdf[L] = URL.createObjectURL(b); PT.msg = "PDF ready. Tap Download PDF."; } catch (e) { PT.msg = "Could not make the PDF (it needs an internet connection the first time). " + (e.message || ""); } PT.busy = ""; render(); } }, PT.busy ? "Making the PDF..." : "Make the PDF"),
+      PT.pdf[L] ? el("a", { class: "btn", href: PT.pdf[L], download: "Pitch-" + ptSlug(o) + "-" + L + ".pdf", style: "text-decoration:none;display:inline-block;margin-left:8px" }, "Download PDF") : null),
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "4. Track it in Leads"),
+      PT.leadId ? el("p", { style: "margin:0" }, "Added to your Leads.") : el("p", { class: "muted", style: "margin:0 0 6px" }, "When you have sent it, add it to your Leads. It starts at \"Invited to call\" and appears on the Today card on the follow-up date. If they use the tracked link, their feasibility check shows where it came from."),
+      PT.leadId ? null : lab("Follow up on", el("input", { type: "date", value: PT.follow, style: "display:block;margin-top:2px", onchange: e => { PT.follow = e.target.value; } })),
+      PT.leadId ? el("button", { class: "btn primary", onclick: () => openInbox("leads") }, "Open Leads") : el("button", { class: "btn primary", onclick: () => say(ptAddLead()) }, "I sent it: add to Leads")),
+    el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, PT.queue.length ? el("button", { class: "btn primary", onclick: ptNext }, PT.qi + 1 >= PT.queue.length ? "Finish: back to the list" : "Next prospect (" + (PT.qi + 2) + " of " + PT.queue.length + ")") : null, el("button", { class: "btn", onclick: () => go("paste") }, "Paste a different reply"), el("button", { class: "btn", onclick: () => { Object.assign(PT, { stage: "form", prompt: "", reply: "", out: null, err: "", msg: "", pdf: {}, leadId: null, o: { company: "", url: "", industry: "", text: "", first: "", email: "", lang: o.lang, logo: "", logoUrl: "", brand: o.brand } }); render(); window.scrollTo(0, 0); } }, "New prospect")));
+}
+
+/* ==========================================================================
+   PROSPECT FINDER  -  step before the Pitch builder. Pick brand, area and types, copy a prompt for a free AI chat with web search,
+   paste the reply (JSON list of real businesses or organizations), tick the ones to target, then send them to the Pitch builder
+   one at a time (queue). The list is kept on this device only (localStorage awr_pf_v1); no table. Nothing is sent from here.
+   ========================================================================== */
+const FD_KEY = "awr_pf_v1";
+const FD = { stage: "form", f: { brand: "business", area: "", types: "", notes: "", count: "10", mlang: "any", warm: "any", room: true }, prompt: "", reply: "", items: [], err: "", msg: "", loaded: false };
+function fdLoad() {
+  if (FD.loaded) return; FD.loaded = true;
+  try { const j = JSON.parse(localStorage.getItem(FD_KEY) || "null"); if (j && Array.isArray(j.items)) { FD.items = j.items.slice(0, 60); if (j.f && typeof j.f === "object") Object.assign(FD.f, j.f); if (FD.items.length) FD.stage = "list"; } } catch (e) { /* storage unavailable */ }
+}
+function fdSave() { try { localStorage.setItem(FD_KEY, JSON.stringify({ f: FD.f, items: FD.items })); } catch (e) { /* storage unavailable */ } }
+const fdTypes = brand => (brand === "seniors" ? PT_INDUSTRY_S : PT_INDUSTRY).slice(1).map(x => x[0]);
+const fdKey = x => String(x.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const fdInLeads = x => Store.all().some(r => r.lead && !r.lead.archived && (String(r.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "") === fdKey(x) || (x.email && (r.lead.contact || "").toLowerCase().includes(x.email))));
+function fdPrompt(f) {
+  const sen = f.brand === "seniors", types = fdTypes(f.brand), n = Math.max(3, Math.min(15, parseInt(f.count, 10) || 10));
+  const who = sen
+    ? "I run AI with Robert for Seniors in Montréal: I teach people 60 and over to use ChatGPT and other AI tools safely, through group workshops at an organization's location or online, in English or French. I need ORGANIZATIONS that serve or host seniors and could book such a workshop for their members: libraries, retirement residences, community or senior centres, municipal recreation departments, clubs and associations, cultural or religious communities."
+    : "I run AI with Robert for Business in Montréal: I help owner-run small businesses (about 3 to 20 people) get more from the low-cost AI plans they already pay for, by turning repeating admin and communication tasks into documented workflows. I need SMALL LOCAL BUSINESSES that have repeating admin or communication work (client questions, quotes, reminders, documents, follow-ups) and could benefit.";
+  return [who, "",
+    "SEARCH BRIEF",
+    "Area: " + (f.area.trim() || "Montréal"),
+    "Kinds to look for: " + (f.types.trim() || "any of: " + types.join(", ")),
+    f.notes.trim() ? "Extra guidance: " + f.notes.trim() : "",
+    sen && f.mlang !== "any" ? "Members' language: prefer organizations whose members mainly speak " + ({ en: "English", fr: "French", both: "both English and French" })[f.mlang] + "." : "",
+    sen && f.warm === "yes" ? "Prefer organizations that already run talks, speaker series or computer or technology classes for older adults (they are used to hosting sessions)." : "",
+    sen && f.warm === "no" ? "Prefer organizations that run activities for older adults but do not yet offer technology or AI sessions." : "",
+    sen && f.room ? "Prefer organizations that have a room or space where an in-person group session could be held." : "",
+    "How many: up to " + n + ", the best fits first.",
+    "", "Use web search. For each one, open its own website to confirm it exists, is currently operating and is in the area.",
+    "", "RULES (strict)",
+    "- Real, currently operating " + (sen ? "organizations" : "businesses") + " only, each with a website you actually opened. If you cannot confirm a website, leave it out. Never invent a name, address, website, email or person.",
+    "- Skip: large companies, chains and franchises, government bodies (except a municipal recreation department for seniors), companies with no website, and anyone who sells AI, IT or tutoring services (competitors).",
+    "- Contact details: give a first name and an email ONLY if they are published on the organization's own website as a business contact for this purpose. Otherwise leave both empty. Never guess an email, never use a personal address.",
+    sen ? "- Also return: \"member_language\" (english, french, bilingual or unknown, from what you saw), \"runs_programs\" (yes, no or unknown: do they run activities, talks or classes for older adults), \"program_example\" (one real program or event you saw, up to 15 words, or empty), \"contact_role\" (the published job title of the person who runs programs, such as activities coordinator, or empty) and \"has_room\" (yes or unknown)." : "",
+    "- \"logo_url\": a direct link to the image file of their logo (png, jpg, svg or webp) exactly as it appears in the page you opened (header or footer image). Only if you actually saw it; otherwise leave it empty. Never guess a file name.",
+    "- \"type\" must be exactly one of: " + types.map(x => '"' + x + '"').join(", ") + ".",
+    "- \"why\": one short sentence (up to 25 words) naming something you actually saw on their site that makes them a fit" + (sen ? " (a program or activity for older adults)." : " (a repeating task or service)."),
+    "- \"size\" is one of solo, small, medium, unknown. Say unknown if the site does not show it. \"source\" is the page where you found the contact or the basic facts.",
+    "", "Reply with this JSON object only:",
+    '{"prospects": [{"name": "", "website": "https://", "type": "", "area": "neighbourhood or city", "why": "", "size": "unknown", "contact_first_name": "", "contact_email": "", "logo_url": "", "source": "https://"' + (sen ? ', "member_language": "unknown", "runs_programs": "unknown", "program_example": "", "contact_role": "", "has_room": "unknown"' : "") + '}]}',
+    "", JSON_RULES].filter(x => x !== "").join("\n");
+}
+function fdRead(text, brand) {
+  /* Tolerant: the list may sit under any key (prospects, businesses, results...), be a bare [ ... ] list, or be a single object. */
+  let raw = null, rerr = null; try { raw = readAiJson(text); } catch (e) { rerr = e; }
+  const pick = r => { if (Array.isArray(r)) return r; if (!r || typeof r !== "object") return null; const k = ["prospects", "businesses", "organizations", "organisations", "results", "list", "items", "leads", "companies"].find(x => Array.isArray(r[x])) || Object.keys(r).find(x => Array.isArray(r[x]) && r[x].some(y => y && typeof y === "object" && (y.name || y.company))); return k ? r[k] : (r.name ? [r] : null); };
+  let arr = pick(raw);
+  if (!arr || !arr.length) { const t = String(text || "").replace(/```[A-Za-z]*/g, ""), i = t.search(/\[\s*\{/), j = t.lastIndexOf("]"); if (i >= 0 && j > i) { try { arr = JSON.parse(t.slice(i, j + 1).replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, "$1")); } catch (e) { /* fall through */ } } }
+  if ((!arr || !arr.length) && rerr && !raw) throw rerr;
+  if (raw && typeof raw === "object" && (raw.headline_en || raw.headline_fr || raw.email_subject_en || raw.email_subject_fr)) throw new Error("That reply is a pitch, not a prospect list. Paste it in the Pitch builder instead, or start a new chat in the AI app and use the finder prompt there.");
+  if (!arr || !arr.length) throw new Error("No list found. The reply should contain {\"prospects\": [ ... ]}. In the AI chat say: \"Send the same list again as the JSON object, inside one code block\", then copy that.");
+  const one = (s, n) => String(s == null ? "" : s).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").replace(/\s+/g, " ").trim().slice(0, n), types = fdTypes(brand), seen = {}, out = [];
+  arr.forEach((x, i) => {
+    if (!x || typeof x !== "object") return;
+    const name = one(x.name, 80); if (!name || seen[fdKey({ name })]) return;
+    let url = one(x.website || x.url, 200); if (url && !/^https?:\/\//i.test(url) && /^[\w-]+(\.[\w-]+)+/.test(url)) url = "https://" + url;
+    if (url && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(url)) url = "";
+    const email = one(x.contact_email || x.email, 120).toLowerCase(), size = one(x.size, 10).toLowerCase();
+    seen[fdKey({ name })] = 1;
+    out.push({ id: "f" + Date.now().toString(36) + i, brand, name, url, type: types.includes(x.type) ? x.type : "", area: one(x.area, 60), why: one(x.why, 200), size: ["solo", "small", "medium"].includes(size) ? size : "unknown", mlang: (m => ["english", "french", "bilingual"].includes(m) ? m : "")(one(x.member_language, 12).toLowerCase()), prog: (m => ["yes", "no"].includes(m) ? m : "")(one(x.runs_programs, 8).toLowerCase()), progEx: one(x.program_example, 120), role: one(x.contact_role, 60), room: one(x.has_room, 8).toLowerCase() === "yes",
+      logo: (l => /^https:\/\/[^\s]+\.[^\s]+$/i.test(l) ? l : "")(one(x.logo_url || x.logo, 300)), first: one(x.contact_first_name || x.first_name, 40), email: /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email) ? email : "", source: one(x.source, 200), sel: false, done: false });
+  });
+  if (!out.length) throw new Error("The list had no usable names. In the AI chat say: \"Send the list again with a name and a website for each\", then copy that.");
+  return out.slice(0, 30);
+}
+/* LOOKALIKE FINDER: from a won lead, open the Prospect finder form already filled in to find organizations like that client. No new prompt:
+   it writes the "Anything else" note of the finder form (the finder's own prompt, rules and list handling do the rest). Recipe "Lookalike finder". */
+function lookalikeStart(r) {
+  fdLoad();
+  const l = r.lead || {}, po = l.pitch && l.pitch.o, brand = r.brand === "seniors" ? "seniors" : "business", kind = po && po.industry ? String(po.industry) : "", site = po && po.url ? String(po.url) : "";
+  FD.f.brand = brand;
+  if (kind && fdTypes(brand).includes(kind)) FD.f.types = kind;
+  if (!String(FD.f.area || "").trim()) FD.f.area = "Montréal";
+  FD.f.notes = ("Similar to my client " + String(r.name || "").trim() + (kind ? " (" + kind + ")" : "") + (site ? ", website " + site : "") + ": same kind, about the same size, nearby. Not them.").slice(0, 300);
+  FD.stage = "form"; FD.prompt = ""; FD.reply = ""; FD.err = ""; FD.msg = "Filled in from " + (r.name || "your client") + ". Check the area, then continue."; S.screen = "finder"; render(); window.scrollTo(0, 0);
+}
+function fdSend() {
+  const ids = FD.items.filter(x => x.sel && !x.done && !fdInLeads(x)).map(x => x.id);
+  if (!ids.length) { FD.msg = "Tick at least one that is not already in Leads or done."; render(); return; }
+  PT.queue = ids; PT.qi = -1; ptNext();
+}
+/* Try to load the logo link the finder found. Browsers only allow this when the other site permits it; if not, the form shows a link to open it and save it by hand. */
+function ptTryLogo() {
+  const o = PT.o, id = PT.curId, u = o.logoUrl; if (!u || o.logo) return;
+  const im = new Image(); im.crossOrigin = "anonymous";
+  im.onload = () => { try {
+    if (PT.curId !== id || !im.width) return;
+    const k = Math.min(1, 360 / im.width, 150 / im.height), cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(im.width * k)); cv.height = Math.max(1, Math.round(im.height * k));
+    cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); PT.o.logo = cv.toDataURL("image/png"); PT.msg = "Their logo was added."; render();
+  } catch (e) { /* blocked by the other site: the manual link stays */ } };
+  im.onerror = () => { /* keep the manual link */ };
+  im.src = u;
+}

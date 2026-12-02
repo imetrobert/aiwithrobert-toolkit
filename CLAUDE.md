@@ -41,3 +41,6 @@ drifted (usually a price). The same workflow commits the refreshed `docs/code-ma
 Leads pipeline), `docs/at-capacity.md` (capacity mode), `README.md` (setup, cloud sync).
 
 Decisions and history (why things are the way they are; read only when asked why or before reversing a decision): `docs/HISTORY.md`.
+
+## Free Claude (raw links only)
+Big files are cut into ~25 KB pieces in `docs/chunks/` (index: `docs/chunks/INDEX.md`, rebuilt on every push by the "Chunks for free Claude" workflow). Never fetch a file over 30 KB whole: open the index, then only the piece you need. Edit the real file, never `docs/chunks/`.

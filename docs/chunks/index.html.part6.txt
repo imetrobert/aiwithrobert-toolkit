@@ -1,0 +1,179 @@
+[index.html lines 1072-1249; generated piece, edit index.html itself]
+function cloudLine() {
+  const c = S.cloud || { status: "idle" };
+  const txt = { idle: "Cloud sync: waiting", syncing: "Cloud sync: syncing...", ok: "Cloud sync: saved to your private account" + (c.at ? " (" + new Date(c.at).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" }) + ")" : ""),
+    setup: "Cloud sync is not set up yet. Run migration/toolkit_sessions.sql once in the Supabase SQL editor. Sessions are still saved on this device.", offline: "Cloud sync: offline. Will retry; sessions are saved on this device.", error: "Cloud sync problem" + (c.msg ? " (" + c.msg + ")" : "") + ". Sessions are still saved on this device." }[c.status] || "";
+  return el("div", { class: "note" + (["setup", "error"].includes(c.status) ? " warn" : ""), role: "status" }, txt,
+    ["setup", "error", "offline", "ok"].includes(c.status) ? el("button", { class: "btn sm", onclick: () => Cloud.sync() }, "Sync now") : null);
+}
+function reuseInputs(rec) {
+  const c = cleanSession(rec); if (c.error) { S.sErrs = [c.error]; render(); return; }
+  const r = c.rec, a = Object.assign({}, r.answers); delete a.transcript;
+  S.brand = r.brand; S.sel = r.sel.filter(id => !OUTPUT_TYPES[id].local); if (!S.sel.length) S.sel = [BASE[r.brand]]; S.lang = r.lang; S.answers = a; S.name = ""; S.results = {}; S.pastes = {}; S.typeId = S.sel[0]; S.result = null; S.paste = ""; S.errors = [];
+  S.sid = newId(); S.name = ""; S.feasSaved = null; S.lead = null; S.created = Date.now(); lastSaved = ""; S.libSig = ""; S.step = 0; S.screen = "intake"; render(); window.scrollTo(0, 0);
+}
+const STORE_KEY = "awr_toolkit_sessions";
+const Store = {
+  all() { try { const a = JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } },
+  write(a) { try { localStorage.setItem(STORE_KEY, JSON.stringify(a)); S.saveErr = false; return true; } catch (e) { S.saveErr = true; return false; } },
+  upsert(rec) { const a = Store.all().filter(x => x.id !== rec.id); a.push(rec); return Store.write(a); },
+  remove(id) { Store.write(Store.all().filter(x => x.id !== id)); Cloud.remove(id); },
+  clear() { try { localStorage.removeItem(STORE_KEY); } catch (e) {} S.saveErr = false; Cloud.removeAll(); }
+};
+let lastSaved = "";
+const newId = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+function persist() {
+  if (!S.sid || S.auth.status !== "in" || !["intake", "hub", "composer", "import", "edit", "feas"].includes(S.screen)) return;
+  syncCur();
+  if (!Object.keys(S.answers).length && !Object.keys(S.results).length && !Object.keys(S.pastes).length && !S.feasSaved && !S.lead) return;
+  const rec = { id: S.sid, brand: S.brand, sel: S.sel.slice(), typeId: S.typeId, lang: S.lang, name: S.name || "", created: S.created || Date.now(), updated: Date.now(), step: S.step, answers: S.answers, pastes: S.pastes, results: S.results, feas: S.feasSaved || null, lead: S.lead || null };
+  const sig = JSON.stringify(Object.assign({}, rec, { updated: 0 }));
+  if (sig === lastSaved) return;
+  if (Store.upsert(rec)) { lastSaved = sig; Cloud.push(rec); }
+}
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+/* Rebuild a clean session from untrusted data (a backup file or storage). Accepts the old
+   single-artifact shape (typeId/paste/result) and the current multi-artifact shape. */
+/* Optional lead-tracking fields on a saved profile (status, contact, follow-up date, note). */
+/* Sales pipeline, in order. "waiting" is the at-capacity side step between Check done and Invited to call. */
+const LEAD_ST = ["new", "checked", "waiting", "contacted", "booked", "proposal", "won", "after", "lost"];
+const LEAD_LABEL = { new: "New lead", checked: "Check done", waiting: "On waitlist", contacted: "Invited to call", booked: "Call booked", proposal: "Proposal sent", won: "Won", after: "After-session follow-up", lost: "Lost" };
+const LEAD_FLOW = ["new", "checked", "contacted", "booked", "proposal", "won", "after"];
+const BOOKING_URL = "https://calendar.app.google/4Wdg7xGxXUcyXzdr7", BIZ_FROM = "biz@aiwithrobert.com";
+/* Client emails, EN/FR. {name} = first name. Used by the Leads next-step buttons and the Waitlist follow-up. */
+const LEAD_MAIL = {
+  invite: {
+    en: { subj: "Your AI feasibility check: next step", body: "Hi {name},\n\nThank you for completing the feasibility check on my website. The next step is a free 15-minute call, where we look at what your result means for your business and what it would take to set it up.\n\nYou can pick a time here: " + BOOKING_URL + "\n\nRobert Simon\nAI with Robert for Business\n514-250-8491" },
+    fr: { subj: "Votre vérification de faisabilité IA : prochaine étape", body: "Bonjour {name},\n\nMerci d'avoir rempli la vérification de faisabilité sur mon site. La prochaine étape est un appel gratuit de 15 minutes, où nous regardons ce que votre résultat représente pour votre entreprise et ce qu'il faudrait pour le mettre en place.\n\nVous pouvez choisir un moment ici : " + BOOKING_URL + "\n\nRobert Simon\nAI with Robert pour entreprises\n514-250-8491" } },
+  reopen: {
+    en: { subj: "A spot has opened at AI with Robert for Business", body: "Hi {name},\n\nYou joined my waitlist, and I now have availability. If you would still like to look at how AI could save your business time, the next step is a free 15-minute call.\n\nYou can pick a time here: " + BOOKING_URL + "\n\nIf the timing is no longer right, no reply is needed.\n\nRobert Simon\nAI with Robert for Business\n514-250-8491" },
+    fr: { subj: "Une place s'est libérée chez AI with Robert pour entreprises", body: "Bonjour {name},\n\nVous vous êtes inscrit à ma liste d'attente, et j'ai maintenant de la disponibilité. Si vous souhaitez toujours voir comment l'IA pourrait faire gagner du temps à votre entreprise, la prochaine étape est un appel gratuit de 15 minutes.\n\nVous pouvez choisir un moment ici : " + BOOKING_URL + "\n\nSi le moment ne convient plus, aucune réponse n'est nécessaire.\n\nRobert Simon\nAI with Robert pour entreprises\n514-250-8491" } }
+};
+LEAD_MAIL.reopenSeniors = {
+  en: { subj: "A spot has opened at AI with Robert for Seniors", body: "Hi {name},\n\nYou joined my waitlist, and I now have availability for new bookings. If you are still interested, reply to this email or call me at 514-250-8491 and we will find a time that suits you.\n\nIf the timing is no longer right, no reply is needed.\n\nRobert Simon\nAI with Robert for Seniors\n514-250-8491" },
+  fr: { subj: "Une place s'est libérée chez AI with Robert pour aînés", body: "Bonjour {name},\n\nVous vous êtes inscrit à ma liste d'attente, et j'ai maintenant de la disponibilité pour de nouvelles réservations. Si cela vous intéresse toujours, répondez à ce courriel ou appelez-moi au 514-250-8491 et nous trouverons un moment qui vous convient.\n\nSi le moment ne convient plus, aucune réponse n'est nécessaire.\n\nRobert Simon\nAI with Robert pour aînés\n514-250-8491" } };
+/* After-session follow-up emails (pipeline step "After-session follow-up"): thank-you, review or testimonial request, rebooking nudge. EN/FR, Seniors and Business wording.
+   Seniors review link = the Google Maps page; replace REVIEW_URL with the direct review link from the Google Business Profile ("Ask for reviews") if you have one. */
+const REVIEW_URL = "https://maps.app.goo.gl/XCDgdcPYrzbKkA5C7";
+Object.assign(LEAD_MAIL, {
+  thanks: {
+    en: { subj: "Thank you for our session", body: "Hi {name},\n\nThank you for our time together. It was a pleasure working through this with you.\n\nIf a question comes up as you put it into practice, just reply to this email.\n\nRobert Simon\nAI with Robert for Business\n514-250-8491" },
+    fr: { subj: "Merci pour notre séance", body: "Bonjour {name},\n\nMerci pour le temps que nous avons passé ensemble. Ce fut un plaisir de travailler cela avec vous.\n\nSi une question se présente lorsque vous le mettez en pratique, répondez simplement à ce courriel.\n\nRobert Simon\nAI with Robert pour entreprises\n514-250-8491" } },
+  thanksSeniors: {
+    en: { subj: "Thank you for our session", body: "Hi {name},\n\nThank you for our session. It was a pleasure working with you. Please keep the notes and examples we covered, and practise a little each day: the more you use it, the easier it gets.\n\nIf a question comes up before our next session, reply to this email or call me at 514-250-8491.\n\nRobert Simon\nAI with Robert for Seniors\n514-250-8491" },
+    fr: { subj: "Merci pour notre séance", body: "Bonjour {name},\n\nMerci pour notre séance. Ce fut un plaisir de travailler avec vous. Gardez les notes et les exemples que nous avons vus, et pratiquez un peu chaque jour : plus vous l'utilisez, plus cela devient facile.\n\nSi une question se présente avant notre prochaine séance, répondez à ce courriel ou appelez-moi au 514-250-8491.\n\nRobert Simon\nAI with Robert pour aînés\n514-250-8491" } },
+  review: {
+    en: { subj: "Could you share a few words about our work together?", body: "Hi {name},\n\nIf the work was useful, would you be willing to reply with two or three sentences about your experience? I would like to share it on my website, but only with your written OK. Please also tell me whether I may use your name and company, or keep it anonymous.\n\nIf now is not the right time, no reply is needed.\n\nRobert Simon\nAI with Robert for Business\n514-250-8491" },
+    fr: { subj: "Pourriez-vous partager quelques mots sur notre collaboration?", body: "Bonjour {name},\n\nSi le travail vous a été utile, accepteriez-vous de répondre par deux ou trois phrases sur votre expérience? J'aimerais la partager sur mon site, mais seulement avec votre accord écrit. Dites-moi aussi si je peux utiliser votre nom et votre entreprise, ou la garder anonyme.\n\nSi ce n'est pas le bon moment, aucune réponse n'est nécessaire.\n\nRobert Simon\nAI with Robert pour entreprises\n514-250-8491" } },
+  reviewSeniors: {
+    en: { subj: "Would you share a short review?", body: "Hi {name},\n\nIf you enjoyed our session, would you be willing to leave a short Google review? It helps other seniors find help they can trust. You can find my page here: " + REVIEW_URL + "\n\nIf you are also willing, reply with a sentence or two about your experience that I could share on my website. I will send you the exact wording and ask your OK before using it anywhere.\n\nIf now is not the right time, no reply is needed.\n\nRobert Simon\nAI with Robert for Seniors\n514-250-8491" },
+    fr: { subj: "Accepteriez-vous de laisser un court avis?", body: "Bonjour {name},\n\nSi vous avez apprécié notre séance, accepteriez-vous de laisser un court avis Google? Cela aide d'autres aînés à trouver une aide de confiance. Vous trouverez ma page ici : " + REVIEW_URL + "\n\nSi vous le voulez bien, répondez aussi par une phrase ou deux sur votre expérience que je pourrais partager sur mon site. Je vous enverrai le texte exact et je demanderai votre accord avant de l'utiliser.\n\nSi ce n'est pas le bon moment, aucune réponse n'est nécessaire.\n\nRobert Simon\nAI with Robert pour aînés\n514-250-8491" } },
+  rebook: {
+    en: { subj: "Checking in", body: "Hi {name},\n\nIt has been about a month since we worked together. How is it going? If there is another workflow or a team session you would like to look at, you can pick a time for a free 15-minute call here: " + BOOKING_URL + "\n\nIf you do not need anything right now, no reply is needed.\n\nRobert Simon\nAI with Robert for Business\n514-250-8491" },
+    fr: { subj: "Un petit suivi", body: "Bonjour {name},\n\nIl y a environ un mois que nous avons travaillé ensemble. Comment cela se passe-t-il? Si vous souhaitez regarder un autre flux de travail ou une séance pour votre équipe, vous pouvez choisir un moment pour un appel gratuit de 15 minutes ici : " + BOOKING_URL + "\n\nSi vous n'avez besoin de rien pour l'instant, aucune réponse n'est nécessaire.\n\nRobert Simon\nAI with Robert pour entreprises\n514-250-8491" } },
+  rebookSeniors: {
+    en: { subj: "Checking in", body: "Hi {name},\n\nIt has been about a month since our session. How is it going? If there is something you would like to go over or learn next, reply to this email or call me at 514-250-8491 and we will find a time.\n\nIf you do not need anything right now, no reply is needed.\n\nRobert Simon\nAI with Robert for Seniors\n514-250-8491" },
+    fr: { subj: "Un petit suivi", body: "Bonjour {name},\n\nIl y a environ un mois que nous avons eu notre séance. Comment cela se passe-t-il? Si vous aimeriez revoir quelque chose ou apprendre autre chose, répondez à ce courriel ou appelez-moi au 514-250-8491 et nous trouverons un moment.\n\nSi vous n'avez besoin de rien pour l'instant, aucune réponse n'est nécessaire.\n\nRobert Simon\nAI with Robert pour aînés\n514-250-8491" } }
+});
+const AFTER_KINDS = [["thanks", "Thank-you email", 0], ["review", "Review or testimonial request", 3], ["rebook", "Rebooking nudge", 30]];
+/* Which after-session emails are due for a lead in the "After-session follow-up" stage: thank-you at once, review request 3 days later, rebooking nudge 30 days later (counted from entering the stage). */
+const afterDue = r => { const l = r.lead || {}; if (l.status !== "after" || l.archived) return []; const a = l.after || {}, t0 = l.at || 0; return AFTER_KINDS.filter(([k, , d]) => !a[k] && Date.now() >= t0 + d * 864e5).map(x => x[0]); };
+/* PITCH FOLLOW-UPS: a gentle nudge 4 days and a last note 10 days after "I sent it". Local templates, no AI. Shown on the lead card while the lead is at
+   "contacted" and it has a stored pitch (lead.pitch). Sent dates are kept in lead.fu. Each copy ends with the same sign-off and opt-out line as the pitch email. */
+const FU_KINDS = [["nudge", "Gentle follow-up", 4], ["last", "Last note", 10]];
+const FU_MAIL = {
+  business: {
+    nudge: {
+      en: { subj: "Following up", body: "I wanted to follow up on my earlier note about {company}. In case it got lost in a busy inbox, here is the short version: a free 2-minute check shows, in plain words, what a standard AI plan can and cannot do for one task in your business.\n\nYou can start it here: {link}" },
+      fr: { subj: "Suivi de mon message", body: "Je reviens sur mon message précédent au sujet de {company}. Au cas où il se serait perdu dans une boîte de réception bien remplie, voici l’essentiel : une vérification gratuite de 2 minutes vous indique, en mots simples, ce qu’un forfait IA standard peut et ne peut pas faire pour une tâche de votre entreprise.\n\nVous pouvez la commencer ici : {link}" } },
+    last: {
+      en: { subj: "Last note", body: "This is my last note about {company}, so I will not fill your inbox. If AI help with routine office writing is not a priority right now, that is completely fine. The free 2-minute check stays available whenever it is useful: {link}\n\nThank you for your time." },
+      fr: { subj: "Dernier message", body: "Voici mon dernier message au sujet de {company}, afin de ne pas encombrer votre boîte de réception. Si l’aide de l’IA pour la rédaction courante n’est pas une priorité en ce moment, c’est tout à fait correct. La vérification gratuite de 2 minutes reste disponible quand cela vous sera utile : {link}\n\nMerci de votre temps." } } },
+  seniors: {
+    nudge: {
+      en: { subj: "Following up", body: "I am following up on my earlier note about a workshop for {company}'s members. In case it got buried, the idea is simple: a friendly, hands-on session on using everyday AI tools safely.\n\nIf it would help to talk it through, reply to this email or call me at 514-250-8491. You can also see how I work here: {link}" },
+      fr: { subj: "Suivi de mon message", body: "Je reviens sur mon message précédent au sujet d’un atelier pour les membres de {company}. Au cas où il se serait perdu, l’idée est simple : une séance conviviale et pratique pour utiliser les outils d’IA du quotidien en toute sécurité.\n\nSi vous souhaitez en discuter, répondez à ce courriel ou appelez-moi au 514-250-8491. Vous pouvez aussi voir ma façon de travailler ici : {link}" } },
+    last: {
+      en: { subj: "Last note", body: "This is my last note about {company}, so I will not fill your inbox. If a workshop on everyday AI tools is not a fit right now, that is completely fine. If it becomes useful later, the details are here: {link}, or you can call me at 514-250-8491.\n\nThank you for your time." },
+      fr: { subj: "Dernier message", body: "Voici mon dernier message au sujet de {company}, afin de ne pas encombrer votre boîte de réception. Si un atelier sur les outils d’IA du quotidien ne convient pas en ce moment, c’est tout à fait correct. Si cela devient utile plus tard, les détails sont ici : {link}, ou vous pouvez m’appeler au 514-250-8491.\n\nMerci de votre temps." } } }
+};
+const fuDue = r => { const l = r.lead || {}, pi = l.pitch; if (!pi || l.status !== "contacted" || l.archived) return []; const f = l.fu || {}, t0 = pi.at || l.at || 0; return FU_KINDS.filter(([k, , d]) => !f[k] && (k !== "last" || f.nudge) && Date.now() >= t0 + d * 864e5).map(x => x[0]); };
+function fuText(r, kind, L) {
+  const pi = r.lead.pitch, o = pi.o, T = ptT(o, L), m = FU_MAIL[o.brand === "seniors" ? "seniors" : "business"][kind][L], first = (o.first || "").trim(), c = r.lead.contact || "";
+  const email = (c.match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0] || o.email || "", orig = pi.out && pi.out[L] && pi.out[L].subject;
+  return "From: " + mailFrom(r.brand) + "\nTo: " + email + "\nSubject: " + (orig ? "Re: " + orig : m.subj) + "\n\n" + (first ? T.hi.replace("{n}", first) : T.hi0) + "\n\n" + m.body.replace(/\{company\}/g, o.company).replace("{link}", ptLink(o, L)) + "\n\n" + ptSig(o) + "\n\n" + T.off;
+}
+const mailFrom = brand => brand === "seniors" ? "seniors@aiwithrobert.com" : BIZ_FROM;
+const mailKind = (kind, brand) => brand === "seniors" && LEAD_MAIL[kind + "Seniors"] ? kind + "Seniors" : kind;
+const firstName = n => String(n || "").trim().split(/\s+/)[0] || "";
+const mailText = (kind, lang, name, email, brand) => { const m = LEAD_MAIL[mailKind(kind, brand)][lang === "fr" ? "fr" : "en"]; return "From: " + mailFrom(brand) + "\nTo: " + email + "\nSubject: " + m.subj + "\n\n" + m.body.replace("{name}", firstName(name) || (lang === "fr" ? "" : "there")).replace("Bonjour ,", "Bonjour,"); };
+/* One paste for the email agent: instructions, both templates, then one line per recipient. */
+function agentBatch(kind, people, brand) {
+  const m = LEAD_MAIL[mailKind(kind, brand)];
+  return ["Send one separate email to each recipient listed at the end, from " + mailFrom(brand) + ". Never put two recipients on the same email. Use the English template for EN and the French template for FR, and replace {name} with the first name given. Do not change the wording. Tell me when each one is sent.",
+    "--- ENGLISH TEMPLATE ---\nSubject: " + m.en.subj + "\n\n" + m.en.body, "--- FRENCH TEMPLATE ---\nSubject: " + m.fr.subj + "\n\n" + m.fr.body,
+    "--- RECIPIENTS (" + people.length + ") ---\n" + people.map(x => (x.lang === "fr" ? "FR" : "EN") + " | " + (firstName(x.name) || "-") + " | " + x.email).join("\n")].join("\n\n");
+}
+const dayOk = v => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+/* Keeps the pitch a lead was made from (written by ptAddLead) and the dates its follow-up messages were sent. Without this the Leads screen drops them. */
+function cleanPitchRef(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p) || !p.o || typeof p.o !== "object") return {};
+  const t = (v, n) => isStr(v) ? v.slice(0, n) : ""; let out = null;
+  try { if (p.out && typeof p.out === "object" && JSON.stringify(p.out).length <= 40000) out = p.out; } catch (e) { out = null; }
+  return { pitch: { o: { brand: p.o.brand === "seniors" ? "seniors" : "business", company: t(p.o.company, 120), url: t(p.o.url, 300), industry: t(p.o.industry, 80), first: t(p.o.first, 60), email: t(p.o.email, 120), lang: ["both", "en", "fr"].includes(p.o.lang) ? p.o.lang : "both", logoUrl: t(p.o.logoUrl, 300) }, out, fid: t(p.fid, 40), at: Number.isFinite(p.at) ? p.at : 0 } };
+}
+function cleanLead(l) {
+  if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+  const hist = {};
+  if (l.hist && typeof l.hist === "object" && !Array.isArray(l.hist)) LEAD_ST.forEach(k => { const h = l.hist[k]; if (h && Number.isFinite(h.d) && ["done", "skipped", "auto"].includes(h.how)) hist[k] = { d: h.d, how: h.how }; });
+  return { status: LEAD_ST.includes(l.status) ? l.status : "new", contact: isStr(l.contact) ? l.contact.trim().slice(0, 120) : "",
+    follow: isStr(l.follow) && /^\d{4}-\d{2}-\d{2}$/.test(l.follow) ? l.follow : "", note: isStr(l.note) ? l.note.slice(0, 1500) : "", archived: l.archived === true,
+    hist, at: Number.isFinite(l.at) ? l.at : 0, ref: isStr(l.ref) ? l.ref.trim().slice(0, 80) : "", code: isStr(l.code) && /^[a-z0-9-]{1,30}$/.test(l.code) ? l.code : "",
+    after: (a => ({ thanks: dayOk(a.thanks), review: dayOk(a.review), rebook: dayOk(a.rebook) }))(l.after && typeof l.after === "object" ? l.after : {}),
+    fu: (f => ({ nudge: dayOk(f.nudge), last: dayOk(f.last) }))(l.fu && typeof l.fu === "object" ? l.fu : {}), ...cleanPitchRef(l.pitch) };
+}
+/* A saved Feasibility check attached to a saved profile (optional). */
+function cleanFeas(f) {
+  if (!f || typeof f !== "object" || Array.isArray(f)) return null;
+  const ids = CAPS_BUILTIN.reqs.map(r => r.id);
+  const reqs = Array.isArray(f.reqs) ? f.reqs.filter((x, i, a) => isStr(x) && ids.includes(x) && a.indexOf(x) === i) : [];
+  const int = (v, lo, hi, d) => Number.isInteger(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  return { tool: isStr(f.tool) && /^[a-z0-9_]{1,20}$/.test(f.tool) ? f.tool : "all", reqs, users: int(f.users, 1, 300, 1), flows: int(f.flows, 0, 50, 1), assess: f.assess === true, train: int(f.train, 0, 300, 0),
+    request: isStr(f.request) ? f.request.slice(0, 600) : "", verdict: FX_V.includes(f.verdict) ? f.verdict : "", verified: isStr(f.verified) && /^\d{4}-\d{2}-\d{2}$/.test(f.verified) ? f.verified : "", saved: Number.isFinite(f.saved) ? f.saved : Date.now() };
+}
+function cleanSession(raw) {
+  const bad = m => ({ error: m });
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad(t("b_obj"));
+  if (!isStr(raw.id) || !/^[A-Za-z0-9_-]{1,64}$/.test(raw.id)) return bad("id");
+  if (raw.lang !== "en" && raw.lang !== "fr") return bad("lang");
+  let brand, sel, typeId, rr = {}, rp = {};
+  if (raw.sel === undefined && raw.brand === undefined) {
+    if (!isStr(raw.typeId) || !has(OUTPUT_TYPES, raw.typeId) || !OUTPUT_TYPES[raw.typeId].enabled) return bad("typeId");
+    typeId = raw.typeId; brand = OUTPUT_TYPES[typeId].sessionType; sel = [typeId];
+    if (raw.result != null) rr[typeId] = raw.result;
+    if (isStr(raw.paste)) rp[typeId] = raw.paste;
+  } else {
+    if (!isStr(raw.brand) || !has(BASE, raw.brand)) return bad("brand");
+    brand = raw.brand;
+    sel = Array.isArray(raw.sel) ? raw.sel.filter((x, i, a) => isStr(x) && has(OUTPUT_TYPES, x) && OUTPUT_TYPES[x].enabled && OUTPUT_TYPES[x].sessionType === brand && a.indexOf(x) === i) : [];
+    if (!sel.length) return bad("sel");
+    typeId = isStr(raw.typeId) && sel.includes(raw.typeId) ? raw.typeId : sel[0];
+    if (raw.results && typeof raw.results === "object" && !Array.isArray(raw.results)) rr = raw.results;
+    if (raw.pastes && typeof raw.pastes === "object" && !Array.isArray(raw.pastes)) rp = raw.pastes;
+  }
+  const base = OUTPUT_TYPES[BASE[brand]];
+  const ra = raw.answers && typeof raw.answers === "object" && !Array.isArray(raw.answers) ? raw.answers : {}, answers = {};
+  for (const q of base.questions) {
+    const v = ra[q.id];
+    if (q.type === "multi") { if (Array.isArray(v)) answers[q.id] = v.filter(x => isStr(x) && q.options.some(o => o.id === x)); }
+    else if (q.type === "choice") { if (isStr(v) && q.options.some(o => o.id === v)) answers[q.id] = v; }
+    else if (isStr(v)) answers[q.id] = v.slice(0, q.max || LIMITS.str);
+  }
+  const results = {}, pastes = {};
+  for (const id of sel) {
+    if (has(rr, id) && rr[id] != null) { const r = validateText(JSON.stringify(rr[id]), OUTPUT_TYPES[id], raw.lang); if (r.errors.length) return bad(id + " - " + r.errors[0]); results[id] = r.data; }
+    if (isStr(rp[id]) && rp[id]) pastes[id] = rp[id].slice(0, LIMITS.bytes);
+  }
+  const step = Number.isInteger(raw.step) ? Math.min(Math.max(raw.step, 0), base.questions.length - 1) : 0, num = v => Number.isFinite(v) ? v : Date.now();
+  return { rec: { id: raw.id, brand, sel, typeId, lang: raw.lang, name: isStr(raw.name) ? raw.name.trim().slice(0, 80) : "", created: num(raw.created), updated: num(raw.updated), step, answers, pastes, results, feas: cleanFeas(raw.feas), lead: cleanLead(raw.lead) } };
+}

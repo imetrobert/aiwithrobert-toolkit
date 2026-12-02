@@ -1,0 +1,217 @@
+[index.html lines 1250-1465; generated piece, edit index.html itself]
+function backupText(list) { return JSON.stringify({ app: "awr-toolkit", backup_version: 2, exported_at: new Date().toISOString(), sessions: list }, null, 1); }
+function importBackup(text) {
+  if (!text || text.length > LIMITS.backup) return { errors: [t("b_big")] };
+  let o; try { o = JSON.parse(text); } catch (e) { return { errors: [t("e_parse") + " " + shorten(e && e.message, 120)] }; }
+  if (!o || o.app !== "awr-toolkit" || (o.backup_version !== 1 && o.backup_version !== 2) || !Array.isArray(o.sessions)) return { errors: [t("b_format")] };
+  if (o.sessions.length > LIMITS.sessions) return { errors: [fmt(t("b_many"), LIMITS.sessions)] };
+  const errs = [], recs = [];
+  o.sessions.forEach((x, i) => { const r = cleanSession(x); if (r.error) errs.push(fmt(t("b_sess"), i + 1) + " " + r.error); else recs.push(r.rec); });
+  if (errs.length) return { errors: errs };
+  const have = Store.all(); let added = 0, skipped = 0;
+  const merged = have.slice();
+  recs.forEach(r => { const j = merged.findIndex(x => x.id === r.id); if (j < 0) { merged.push(r); added++; } else if (r.updated > (merged[j].updated || 0)) { merged[j] = r; added++; } else skipped++; });
+  if (!Store.write(merged)) return { errors: [t("saveErr")] };
+  return { added, skipped };
+}
+async function shareOrDownload(name, text, mime, say) {
+  const blob = new Blob([text], { type: mime });
+  try {
+    const f = new File([blob], name, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); say(t("shared")); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  const url = URL.createObjectURL(blob), a = el("a", { href: url, download: name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); say(t("downloaded"));
+}
+const dstr = () => new Date().toISOString().slice(0, 10);
+const when = ms => { try { return new Date(ms).toLocaleString(S.ui === "fr" ? "fr-CA" : "en-CA", { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return ""; } };
+function sessionTitle(r) {
+  for (const id of r.sel) if (r.results[id]) return r.results[id].title;
+  const q = OUTPUT_TYPES[BASE[r.brand]].questions[0];
+  return (r.answers[q.id] || "").trim().slice(0, 60) || brandFor(r.brand).name;
+}
+function openSession(rec, openId) {
+  const c = cleanSession(rec); if (c.error) { S.sErrs = [c.error]; render(); return; }
+  const r = c.rec, base = OUTPUT_TYPES[BASE[r.brand]];
+  S.brand = r.brand; S.sel = r.sel; S.results = r.results; S.pastes = r.pastes; S.typeId = r.typeId; S.result = r.results[r.typeId] || null; S.paste = r.pastes[r.typeId] || "";
+  S.saveMsg = ""; S.lang = r.lang; S.answers = r.answers; S.step = r.step; S.errors = []; S.sid = r.id; S.name = r.name; S.feasSaved = r.feas; S.lead = r.lead; S.created = r.created; S.tab = "edit";
+  lastSaved = ""; S.libSig = JSON.stringify([S.name, S.brand, S.sel, S.answers, S.results, S.pastes]);
+  const done = visibleQs(r.brand, r.sel).every(q => !q.required || isStr(r.answers[q.id]) && r.answers[q.id].trim() || Array.isArray(r.answers[q.id]) && r.answers[q.id].length);
+  S.screen = done ? "hub" : "intake";
+  if (openId && r.sel.includes(openId)) { S.typeId = openId; S.result = r.results[openId] || null; S.paste = r.pastes[openId] || ""; S.screen = S.result ? "edit" : "composer"; S.tab = "preview"; }
+  render(); window.scrollTo(0, 0);
+}
+function pickBackup(afterImport) {
+  const inp = el("input", { type: "file", accept: ".json,application/json,text/plain", style: "display:none", onchange: e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    if (f.size > LIMITS.backup) { S.sErrs = [t("b_big")]; S.sMsg = ""; afterImport(); return; }
+    const fr = new FileReader();
+    fr.onload = () => { const r = importBackup(String(fr.result || "")); if (r.errors) { S.sErrs = r.errors; S.sMsg = ""; } else { S.sErrs = []; S.sMsg = fmt(t("importedN"), r.added, r.skipped); } afterImport(); };
+    fr.onerror = () => { S.sErrs = [t("b_big")]; afterImport(); };
+    fr.readAsText(f);
+  } });
+  document.body.append(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
+}
+const todayStr = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+function saveLead(r, patch) {
+  const nr = Object.assign({}, r, { lead: Object.assign({ status: "new", contact: "", follow: "", note: "" }, r.lead || {}, patch), updated: Date.now() });
+  if (Store.upsert(nr)) { Cloud.push(nr); if (S.sid === r.id) S.lead = nr.lead; }
+  render();
+}
+function newLead(name) {
+  name = (name || "").trim().slice(0, 80); if (!name) return;
+  const rec = { id: newId(), brand: "business", sel: [BASE.business], typeId: BASE.business, lang: "en", name, created: Date.now(), updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {}, feas: null, lead: { status: "new", contact: "", follow: "", note: "" } };
+  if (Store.upsert(rec)) Cloud.push(rec);
+  render();
+}
+/* Paste an email (the body is enough; a "From: Name <address>" line helps) and get a lead: no AI, just pattern matching.
+   Finds the sender's address (never one of Robert's own), a phone number, a name, the language and the brand. */
+function parseLeadEmail(text) {
+  const raw = String(text || "").replace(/\r/g, "").replace(/\u00A0/g, " ").trim();
+  if (raw.length < 5) return null;
+  const mine = /(^|[.@])(aiwithrobert\.com|imetrobert\.com)$|^rsimonmtl@gmail\.com$|formsubmit\.co$|(^|\.)google\.com$|^(no-?reply|noreply|mailer-daemon|notifications?)@/i;
+  const emails = (raw.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).filter((e, i, a) => a.indexOf(e) === i).filter(e => !mine.test(e) && !mine.test(e.split("@")[1]));
+  const lines = raw.split("\n").map(l => l.trim());
+  const fromLine = lines.find(l => /^(from|de|reply-to)\s*:/i.test(l)) || "";
+  const fromMail = (fromLine.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/) || [""])[0];
+  const email = fromMail && emails.includes(fromMail) ? fromMail : (emails[0] || "");
+  const phone = (raw.match(/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g) || []).map(x => x.trim()).filter(x => x.replace(/\D/g, "").slice(-10) !== "5142508491")[0] || "";
+  const clean = n => n.replace(/["'<>]/g, "").replace(/\s+/g, " ").trim();
+  let name = fromLine ? clean(fromLine.replace(/^(from|de|reply-to)\s*:/i, "").replace(/<[^>]*>/g, "").replace(/[A-Za-z0-9._%+-]+@\S+/g, "")) : "";
+  if (!name) { /* signature: a short line of 1 to 4 capitalised words after a sign-off, or the last such line */
+    const nameLike = l => /^[A-Z\u00C0-\u00DC][\w\u00C0-\u017F'.-]+(\s+[A-Z\u00C0-\u00DC][\w\u00C0-\u017F'.-]+){0,3}$/.test(l) && l.length <= 40 && !/^(hi|hello|bonjour|salut|dear|thanks|thank you|merci|regards|cordialement|best|sincerely|cheers|sent from)/i.test(l);
+    const so = lines.findIndex(l => /^(thanks|thank you|merci|regards|best regards|kind regards|cordialement|bien \u00e0 vous|sincerely|cheers|best|salutations)[,.! ]*$/i.test(l));
+    const after = so >= 0 ? lines.slice(so + 1).filter(Boolean)[0] : "";
+    name = after && nameLike(after) ? after : (lines.filter(nameLike).pop() || "");
+  }
+  if (!name && email) name = email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+  const subject = clean((lines.find(l => /^(subject|objet|sujet)\s*:/i.test(l)) || "").replace(/^(subject|objet|sujet)\s*:/i, ""));
+  const body = lines.filter(l => !/^(from|de|to|\u00e0|cc|bcc|date|sent|envoy\u00e9|subject|objet|sujet|reply-to)\s*:/i.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const fr = (raw.match(/\b(bonjour|merci|je|nous|vous|pour|avec|une|des|est|entreprise|conf\u00e9rence|formation|cordialement|salut)\b/gi) || []).length > (raw.match(/\b(hello|hi|thanks|the|and|you|for|with|our|business|would|please|regards)\b/gi) || []).length;
+  const seniors = /\b(senior|seniors|a\u00een\u00e9s?|retraite|retired|retirement|library|biblioth\u00e8que|grand-?m[e\u00e8]re|grand-?p[e\u00e8]re|my (mother|father|mom|dad|parents)|ma m\u00e8re|mon p\u00e8re|residence|r\u00e9sidence|club)\b/i.test(raw);
+  return { name: name.slice(0, 80), email, phone, lang: fr ? "fr" : "en", brand: seniors ? "seniors" : "business", note: ((subject ? subject + ": " : "") + body.replace(/\n+/g, " ")).slice(0, 500) };
+}
+function leadFromEmail(text) {
+  const o = parseLeadEmail(text);
+  if (!o || (!o.email && !o.name)) return "I could not find a name or an email address in that text. Copy the whole email, or add the lead by name above.";
+  const dupe = o.email && Store.all().some(r => r.lead && !r.lead.archived && (r.lead.contact || "").toLowerCase().includes(o.email.toLowerCase()));
+  if (dupe && !confirm("A lead with " + o.email + " already exists. Add another one anyway?")) return "Not added: a lead with that email already exists.";
+  const brand = o.brand, rec = { id: newId(), brand, sel: [BASE[brand]], typeId: BASE[brand], lang: o.lang, name: o.name || o.email, created: Date.now(), updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {}, feas: null,
+    lead: { status: "new", contact: [o.name, o.email, o.phone].filter(Boolean).join(" \u00B7 ").slice(0, 120), follow: "", note: ("From an email. " + o.note).slice(0, 500) } };
+  if (!Store.upsert(rec)) return "Could not save the lead on this device.";
+  Cloud.push(rec);
+  return "Lead added: " + rec.name + " (" + (brand === "seniors" ? "Seniors" : "Business") + ", " + (o.lang === "fr" ? "French" : "English") + (o.email ? ", " + o.email : ", no email found") + "). Check the details on its card below.";
+}
+/* ---- Pipeline tracking. Each lead keeps hist[stage] = { d: when it left that stage, how: done | skipped | auto } and at = when it
+   entered the current stage. Tapping a stage asks whether the action for the current stage was really done (done = green tick,
+   moved anyway = grey "skipped"). The Next step buttons are the action itself, so they record "done" without asking. ---- */
+const leadFlow = r => r.brand === "seniors" ? ["new", "contacted", "booked", "won", "after"] : LEAD_FLOW;
+const leadLabel = (r, k) => r.brand === "seniors" && k === "contacted" ? "Contacted" : r.brand === "seniors" && k === "booked" ? "Session booked" : LEAD_LABEL[k];
+const leadPos = (r, k) => { const f = leadFlow(r); return k === "lost" ? 99 : k === "waiting" ? Math.max(0, f.indexOf("checked")) : f.indexOf(k); };
+const leadAct = (r, k) => (r.brand === "seniors"
+  ? { new: "contact them", waiting: "send the follow-up email", contacted: "confirm a session with them", booked: "hold the session", won: "create the invoice" }
+  : { new: "run the feasibility check", checked: "send the invitation to a call", waiting: "send the follow-up email", contacted: "get a call booked", booked: "hold the call and send the proposal", proposal: "get the client's decision", won: "create the invoice" })[k] || "finish this step";
+const fmtDay = d => { try { return new Date(d).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" }); } catch (e) { return ""; } };
+function stagePatch(r, to, how) {
+  const l = r.lead || {}, cur = l.status || "new", now = Date.now(), hist = Object.assign({}, l.hist || {}), f = leadFlow(r), pc = leadPos(r, cur), pt = leadPos(r, to);
+  if (to === "lost") hist.lost = { d: now, how: "done" };
+  else if (cur === "lost" || (cur === "won" && pt <= pc) || pt < pc || (pt === pc && cur === "waiting")) { f.forEach((k, i) => { if (i >= pt) delete hist[k]; }); delete hist.lost; if (to !== "waiting" && pt <= leadPos(r, "waiting")) delete hist.waiting; }
+  else {
+    hist[cur] = { d: now, how };
+    f.forEach((k, i) => { if (i > pc && i < pt && !hist[k]) hist[k] = { d: now, how: "skipped" }; });
+    if (to === "won") hist.won = { d: now, how: "done" };
+  }
+  return { status: to, hist, at: now };
+}
+const moveStage = (r, to, how) => saveLead(r, stagePatch(r, to, how));
+/* A small question box (the browser's own confirm only offers OK / Cancel). Resolves with the value of the tapped button, or null. */
+function askBox(text, buttons) {
+  return new Promise(res => {
+    const close = v => { ov.remove(); res(v); };
+    const ov = el("div", { class: "modal", role: "dialog", "aria-modal": "true" }, el("div", { class: "mbox" }, el("p", { style: "margin:0 0 14px;font-size:17px;line-height:1.45;color:var(--navy)" }, text),
+      buttons.map(([label, v, primary]) => el("button", { class: "btn" + (primary ? " primary" : ""), onclick: () => close(v) }, label)), el("button", { class: "btn link", onclick: () => close(null) }, "Cancel")));
+    document.body.append(ov);
+  });
+}
+async function changeStage(r, to) {
+  const cur = (r.lead && r.lead.status) || "new", who = r.name || "this lead";
+  if (to === cur) return;
+  if (to === "lost") { if (await askBox("Mark " + who + " as Lost?", [["Yes, mark as Lost", 1, true]])) moveStage(r, to, "done"); return; }
+  const pc = leadPos(r, cur), pt = leadPos(r, to);
+  if (cur === "lost" || (cur === "won" && pt <= pc) || pt < pc || (pt === pc && cur === "waiting")) { if (await askBox("Move " + who + " back to \u201C" + leadLabel(r, to) + "\u201D? The later steps will be cleared from its history.", [["Yes, move it back", 1, true]])) moveStage(r, to, "done"); return; }
+  if (to === "waiting") { if (await askBox("Put " + who + " on the waitlist?", [["Yes", 1, true]])) moveStage(r, to, "done"); return; }
+  const act = leadAct(r, cur);
+  const a = await askBox("You are about to leave the status \u201C" + leadLabel(r, cur) + "\u201D. Did you already " + act + "?", [["Yes, I did", "y", true], ["No", "n"]]);
+  if (a === "y") { moveStage(r, to, "done"); return; }
+  if (a !== "n") return;
+  if (await askBox("Do you still want to change the status even though you did not " + act + "? The step will show as skipped.", [["Yes, change it anyway", 1, true]])) moveStage(r, to, "skipped");
+}
+function leadPipeline(r, cur) {
+  const f = leadFlow(r), hist = (r.lead && r.lead.hist) || {}, at = r.lead && r.lead.at;
+  const state = k => k === cur ? "on" : hist[k] ? (hist[k].how === "skipped" ? "skip" : "ok") : "";
+  const mark = k => k === cur ? "" : hist[k] ? (hist[k].how === "skipped" ? "\u2013 " : "\u2713 ") : "";
+  const chip = (k, i) => el("button", { class: "pstep " + state(k), "aria-pressed": String(k === cur), onclick: () => changeStage(r, k) }, mark(k) + (i + 1) + ". " + leadLabel(r, k));
+  const side = k => el("button", { class: "pstep side " + state(k), "aria-pressed": String(k === cur), onclick: () => changeStage(r, k) }, mark(k) + LEAD_LABEL[k]);
+  const rows = LEAD_ST.filter(k => hist[k]).sort((x, y) => hist[x].d - hist[y].d).map(k => el("div", null, (hist[k].how === "skipped" ? "\u2013 " : "\u2713 ") + leadLabel(r, k) + ": " + ({ done: k === "lost" || k === "won" ? "reached" : "done", skipped: "skipped (moved on without the action)", auto: "done by the website" })[hist[k].how] + " on " + fmtDay(hist[k].d)));
+  const info = el("div", { class: "phist", hidden: true }, rows.length ? rows : el("div", null, "No steps recorded yet."),
+    el("div", { style: "margin-top:4px" }, "Now: " + leadLabel(r, cur) + (at ? " since " + fmtDay(at) + " (" + Math.max(0, Math.floor((Date.now() - at) / 86400000)) + " days)" : "")));
+  const ib = el("button", { class: "pinfo", "aria-label": "Pipeline history and dates", "aria-expanded": "false", onclick: () => { info.hidden = !info.hidden; ib.setAttribute("aria-expanded", String(!info.hidden)); } }, "i");
+  return el("div", null, el("div", { class: "pipe", role: "group", "aria-label": "Pipeline stage" }, f.map(chip), side("waiting"), side("lost"), ib), info);
+}
+function leadNext(r, cur) {
+  const email = ((r.lead && r.lead.contact || "").match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0], who = (r.lead && r.lead.contact || "").split("·")[0].trim();
+  const person = /@/.test(who) || !who ? r.name : who;
+  const msg = el("span", { class: "muted", role: "status", style: "display:block;margin-top:4px" });
+  const go = (label, fn, primary) => el("button", { class: "btn sm" + (primary ? " primary" : ""), onclick: fn }, label);
+  const move = (label, status, primary) => go(label, () => moveStage(r, status, "done"), primary);
+  const mail = (label, kind) => go(label, async () => { msg.textContent = !email ? "Add the client's email in Contact first." : (await copyText(mailText(kind, r.lang, person, email, r.brand))) ? "Email copied. Paste it into your email agent." : "Could not copy."; }, true);
+  const biz = r.brand === "business";
+  /* Stage "After-session follow-up": three emails (thank-you, review or testimonial request, rebooking nudge), each copied for the email agent, then marked sent with its date. */
+  const afterRows = () => { const a = (r.lead && r.lead.after) || {}, t0 = (r.lead && r.lead.at) || Date.now(), due = afterDue(r); return AFTER_KINDS.map(([k, label, d]) => el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0;width:100%" },
+    el("span", { style: "flex:1 1 100%;font-weight:600" }, (a[k] ? "\u2713 " : "") + label + (a[k] ? ": sent " + a[k] : due.includes(k) ? ": due now" : ": suggested " + fmtDay(t0 + d * 864e5))),
+    a[k] ? go("Undo", () => saveLead(r, { after: Object.assign({}, a, { [k]: "" }) })) : [mail("Copy email", k), go("Mark sent", () => saveLead(r, { after: Object.assign({}, a, { [k]: todayStr() }) }))])); };
+  /* Opens a new invoice in the invoicing app with this client filled in (read by applyLeadParams() in that app's InvoiceForm.jsx). */
+  const invoiceUrl = "https://invoices.aiwithrobert.com/#/invoice/new?" + new URLSearchParams({ brand: r.brand, lead_name: person || "", lead_email: email, lead_org: biz && r.name && r.name !== person ? r.name : "", lead_lang: r.lang === "fr" ? "fr" : "en" }).toString();
+  const inv = el("a", { class: "btn sm primary", href: invoiceUrl, target: "_blank", rel: "noopener", style: "text-decoration:none" }, "Create invoice");
+  const N = (biz ? {
+    new: ["Run the feasibility check for this lead.", [go("Start feasibility check", () => leadToFeas(r), true)]],
+    checked: ["The check is done. Invite them to a free 15-minute call. (The website already showed them the booking button.)", [mail("Copy invitation email", "invite"), move("Mark invited", "contacted"), move("Call booked", "booked")]],
+    waiting: ["On the waitlist. Nothing to do until a spot opens, then send the follow-up.", [mail("Copy follow-up email", "reopen"), move("Mark invited", "contacted")]],
+    contacted: ["Invited. When the booking arrives in your calendar, mark the call.", [move("Call booked", "booked", true)]],
+    booked: ["After the call, build the proposal from the saved check.", [r.feas ? go("Open check and build proposal", () => openFeas(r), true) : go("Start feasibility check", () => leadToFeas(r), true), move("Proposal sent", "proposal")]],
+    proposal: ["Proposal sent. Record the outcome.", [move("Won", "won", true), go("Lost", () => changeStage(r, "lost"))]],
+    won: ["Won. Create the invoice (the button opens a new invoice with the client filled in). After the work is delivered, start the follow-up.", [inv, move("Start after-session follow-up", "after")]],
+    after: ["After the session: thank them, ask for a review or testimonial, then check in about a month later. Archive the lead when all three are sent.", [afterRows(), go("Save a testimonial reply", () => tmStart(r))]],
+    lost: ["Closed as lost. Archive it when you no longer need it.", []]
+  } : {
+    new: ["Contact them to see what they need.", [move("Mark contacted", "contacted", true)]],
+    waiting: ["On the waitlist. Nothing to do until a spot opens, then send the follow-up.", [mail("Copy follow-up email", "reopen"), move("Mark contacted", "contacted")]],
+    contacted: ["Contacted. When they confirm a session, mark it booked.", [move("Session booked", "booked", true)]],
+    booked: ["After the session, record the outcome.", [move("Won", "won", true), go("Lost", () => changeStage(r, "lost"))]],
+    won: ["Won. Create the invoice (the button opens a new invoice with the client filled in). After the session, start the follow-up.", [inv, move("Start after-session follow-up", "after")]],
+    after: ["After the session: thank them, ask for a review, then check in about a month later. Archive the lead when all three are sent.", [afterRows(), go("Save a testimonial reply", () => tmStart(r))]],
+    lost: ["Closed as lost. Archive it when you no longer need it.", []]
+  })[cur] || ["Tap a stage above to place this lead in the pipeline.", []];
+  /* Follow-up messages for a sent pitch (day 4 nudge, day 10 last note). */
+  const pi0 = r.lead && r.lead.pitch, fuBox = pi0 && cur === "contacted" ? (() => { const f = r.lead.fu || {}, t0 = pi0.at || r.lead.at || Date.now(), due = fuDue(r), Ls = pi0.o.lang === "fr" ? ["fr"] : pi0.o.lang === "en" ? ["en"] : ["en", "fr"];
+    return el("div", { style: "margin-top:12px;padding-top:10px;border-top:1px solid var(--line)" }, el("div", { style: "font-weight:700;color:var(--navy);margin-bottom:6px" }, "Follow-up messages for the pitch"),
+      FU_KINDS.map(([k, label, d]) => el("div", { style: "margin:6px 0" }, el("div", { style: "font-weight:600;margin-bottom:4px" }, (f[k] ? "\u2713 " : "") + label + (f[k] ? ": sent " + f[k] : due.includes(k) ? ": due now" : ": suggested " + fmtDay(t0 + d * 864e5))),
+        el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, f[k] ? go("Undo", () => saveLead(r, { fu: Object.assign({}, f, { [k]: "" }) })) : [Ls.map(L => go("Copy email" + (Ls.length > 1 ? " (" + L.toUpperCase() + ")" : ""), async () => { msg.textContent = (await copyText(fuText(r, k, L))) ? "Email copied. Paste it into your email agent." : "Could not copy."; }, due.includes(k))),
+          go("Mark sent", () => saveLead(r, { fu: Object.assign({}, f, { [k]: todayStr() }), follow: k === "nudge" ? ptLocalDay(6) : "" }))]))));
+  })() : null;
+  const rbtn = ["new", "checked", "contacted", "booked", "proposal"].includes(cur) ? go("They replied: draft my answer", () => openReply(r)) : null;
+  /* Back-links from a lead made by "I sent it": reopen the pitch, their website, or the finder card. */
+  const pi = r.lead && r.lead.pitch, back = pi ? el("div", { style: "margin-top:12px;padding-top:10px;border-top:1px solid var(--line)" }, el("div", { style: "font-weight:700;color:var(--navy);margin-bottom:6px" }, "Where this lead came from"), el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+    pi.out ? go("Open the pitch I sent", () => { fdLoad(); Object.assign(PT.o, { logo: "", text: "" }, pi.o); PT.out = pi.out; PT.view = ptLangs(PT.o)[0]; PT.pdf = {}; PT.prompt = ""; PT.reply = ""; PT.err = ""; PT.msg = ""; PT.busy = ""; PT.leadId = r.id; PT.queue = []; PT.qi = -1; PT.curId = null; PT.stage = "result"; S.screen = "pitch"; render(); window.scrollTo(0, 0); }) : null,
+    pi.o && /^https?:\/\/\S+\.\S+/i.test(pi.o.url || "") ? el("a", { class: "btn sm", href: pi.o.url, target: "_blank", rel: "noopener", style: "text-decoration:none" }, "Open their website") : null,
+    pi.fid ? go("Open the prospect list", () => { fdLoad(); FD.msg = ""; FD.err = ""; FD.f.brand = r.brand; FD.stage = "list"; S.screen = "finder"; render(); window.scrollTo(0, 0); }) : null)) : null;
+  return el("div", { class: "pnext" }, el("div", { style: "font-weight:700;color:var(--navy)" }, "Next step"), el("div", { style: "margin:2px 0 8px" }, N[0]), el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, N[1], rbtn), msg, fuBox, back);
+}
+/* Follow-up for everyone shown under the "On waitlist" filter: one paste per brand for the email agent, then mark them invited. */
+async function leadsFollowUp(rows) {
+  const ppl = b => rows.filter(r => r.brand === b).map(r => { const c = r.lead.contact || "", e = (c.match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0], w = c.split("·")[0].trim(); return { name: /@/.test(w) || !w ? r.name : w, email: e, lang: r.lang }; }).filter(x => x.email);
+  const parts = ["business", "seniors"].map(b => [b, ppl(b)]).filter(x => x[1].length);
+  if (!parts.length) return "No one shown has an email address.";
+  const text = parts.map(([b, p]) => (parts.length > 1 ? "===== " + (b === "seniors" ? "SENIORS" : "BUSINESS") + " (send these separately) =====\n\n" : "") + agentBatch("reopen", p, b)).join("\n\n\n");
+  return (await copyText(text)) ? "Follow-up copied for " + parts.reduce((n, x) => n + x[1].length, 0) + " people. Paste it into your email agent." : "Could not copy.";
+}

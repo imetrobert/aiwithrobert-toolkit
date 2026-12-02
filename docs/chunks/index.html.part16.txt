@@ -1,0 +1,202 @@
+[index.html lines 3041-3241; generated piece, edit index.html itself]
+const ipScrub = s => String(s || "").replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email removed]").replace(/\+?\d[\d\s().-]{7,}\d/g, "[number removed]");
+function ipLeads() { return Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).filter(r => (r.lead || r.feas) && !(r.lead && r.lead.archived)).sort((a, b) => (b.updated || 0) - (a.updated || 0)); }
+function openIntakePrefill(r, from) {
+  const brand = r ? r.brand : S.brand;
+  Object.assign(IP, { id: r ? r.id : "", from: from || "home", brand, sel: [BASE[brand]], lang: r && r.lang === "fr" ? "fr" : (S.lang === "fr" ? "fr" : "en"), extra: "", prompt: "", reply: "", out: null, err: "", msg: "" });
+  S.screen = "ipre"; render(); window.scrollTo(0, 0);
+}
+/* What the AI is told about the lead. Contact details are never included; emails and phone numbers inside your notes are removed. */
+function ipFacts(r) {
+  const l = r.lead || {}, pi = l.pitch, f = r.feas, caps = (typeof loadCaps === "function" && loadCaps()) || CAPS_BUILTIN, reqs = (caps.reqs || CAPS_BUILTIN.reqs), out = [];
+  out.push("Name of the business, practice or group: " + (r.name || "not given"));
+  if (pi && pi.o) { if (pi.o.url) out.push("Website: " + pi.o.url); if (pi.o.industry) out.push("Kind of business (from my prospect list): " + pi.o.industry); }
+  if (pi && pi.out) { const o = pi.out[pi.o && pi.o.lang === "fr" ? "fr" : "en"] || pi.out.en || pi.out.fr; if (o && o.headline) out.push("The pitch I sent them was about: " + o.headline); }
+  if (l.status) out.push("Where they are with me: " + (LEAD_LABEL[l.status] || l.status));
+  if (l.note) out.push("My notes about them: " + ipScrub(l.note).replace(/\s+/g, " ").trim());
+  if (f) {
+    const need = (f.reqs || []).map(id => { const q = reqs.find(x => x.id === id); return q ? q.label : id; });
+    out.push("From their free feasibility check: " + [f.users ? "team of " + f.users : "", f.tool && f.tool !== "all" ? "AI tool they use or prefer: " + f.tool : "", need.length ? "what they want AI to do: " + need.join("; ") : "", f.request ? "in their own words: " + ipScrub(f.request).replace(/\s+/g, " ").trim() : ""].filter(Boolean).join(" | "));
+  }
+  const had = Object.keys(r.answers || {}).filter(k => k !== "transcript" && isStr(r.answers[k]) && r.answers[k].trim());
+  if (had.length) out.push("Intake answers I already wrote (keep them unless the facts say otherwise): " + had.map(k => k + " = " + ipScrub(r.answers[k]).slice(0, 200)).join(" | "));
+  if (IP.extra.trim()) out.push("More I know about them: " + ipScrub(IP.extra).replace(/\s+/g, " ").trim());
+  return out;
+}
+function ipQs() { return visibleQs(IP.brand, IP.sel).filter(q => q.type !== "transcript"); }
+function ipPrompt(r) {
+  const sen = IP.brand === "seniors", qs = ipQs(), fr = IP.lang === "fr", labels = IP.sel.map(id => OUTPUT_TYPES[id].label.en);
+  const who = sen ? "I am Robert Simon. I run AI with Robert for Seniors in Montréal: friendly, hands-on workshops and tutoring that help older adults use everyday AI tools safely."
+    : "I am Robert Simon. I run AI with Robert for Business in Montréal: I help owner-run small businesses and professional practices get more from the low-cost AI plans they already pay for.";
+  const qText = qs.map((q, i) => {
+    const lines = [(i + 1) + ". id: \"" + q.id + "\"  (" + q.type + (q.required ? ", required" : ", optional") + ")", "   Question: " + q.label.en];
+    if (q.hint) lines.push("   Hint: " + q.hint.en);
+    if (q.max) lines.push("   Maximum " + q.max + " characters.");
+    if (q.options) lines.push("   Allowed " + (q.type === "multi" ? "values (return an array of one or more ids)" : "value (return exactly one id)") + ": " + q.options.map(o => "\"" + o.id + "\" = " + o.en).join("; "));
+    if (IP_DEFAULTS[q.id]) lines.push("   Only I can decide this one. If nothing in the facts tells you, return \"" + IP_DEFAULTS[q.id] + "\".");
+    return lines.join("\n");
+  }).join("\n\n");
+  return [who, "", "Before each client session I fill in an intake questionnaire. Please fill it in for the client below so I only have to review it.",
+    "The assets I plan to build for them: " + labels.join(", ") + ".", "",
+    "CLIENT (everything I know)", ...ipFacts(r).map(x => "- " + x), "",
+    "WHAT TO DO",
+    "1. If you can browse the web, read their website (if one is given) and any public page about them: what they do, who they serve, how big they are and which tools they seem to use. If you cannot browse, use only the facts above and what is typical for this kind of " + (sen ? "group or audience" : "business") + ".",
+    "2. Answer every question below for this client." + (sen ? " If the client is a group or organization (a library, club or residence), answer for the typical participant in that group." : ""), "",
+    "RULES (strict)",
+    "- Use only facts from the information above or from their public website. Do NOT invent clients, results, prices, names or tools.",
+    "- If you cannot tell: for a choice question pick the most likely option; for a text question give a short best guess; if there is no basis at all return \"\" for text or null for a choice. In every one of these cases add the question id and a short reason to \"check\".",
+    "- No personal names, email addresses, phone numbers or private details in any answer.",
+    "- Write text answers in " + (fr ? "Canadian French, with correct accents and apostrophes" : "English") + ". For choice and multi questions return the option id exactly as shown, never the label.",
+    "- Keep text answers short and plain: one or two sentences. For \"examples\" give 2 or 3 realistic situations for THIS client in one line separated by semicolons, grounded in what you read, and list it in \"check\" as a suggestion.",
+    "", "QUESTIONS", qText, "",
+    "Reply with this JSON object only, with every id above as a key under \"answers\":",
+    "{\"answers\": {" + qs.map(q => "\"" + q.id + "\": " + (q.type === "multi" ? "[\"id\"]" : q.options ? "\"id\"" : "\"text\"")).join(", ") + "}, \"check\": [\"id: why I should double-check it\"]}", "", JSON_RULES].join("\n");
+}
+function ipRead(text) {
+  const raw = readAiJson(text), qs = ipQs(), src = raw && typeof raw.answers === "object" && raw.answers && !Array.isArray(raw.answers) ? raw.answers : raw;
+  if (!src || typeof src !== "object" || Array.isArray(src) || !qs.some(q => q.id in src)) throw new Error("The reply has no \"answers\" object with the question ids. In the AI chat say: \"Send the same answers again as the JSON object, inside one code block\", then copy that.");
+  const answers = {}, notes = {}, flags = {};
+  const check = Array.isArray(raw.check) ? raw.check.filter(isStr).map(x => x.trim().slice(0, 240)) : [];
+  qs.forEach(q => {
+    let v = src[q.id];
+    if (q.type === "text") {
+      v = isStr(v) ? ipScrub(v).replace(/\s+/g, " ").trim().slice(0, q.max || 1500) : "";
+      if (v) answers[q.id] = v;
+    } else {
+      const find = x => { const s = String(x).trim().toLowerCase(), o = q.options.find(o => o.id.toLowerCase() === s || o.en.toLowerCase() === s || (o.fr || "").toLowerCase() === s); return o ? o.id : null; };
+      if (q.type === "multi") { const a = (Array.isArray(v) ? v : (isStr(v) && v ? v.split(/[,;]/) : [])).map(find).filter((x, i, ar) => x && ar.indexOf(x) === i); if (a.length) answers[q.id] = a; }
+      else { const o = v == null ? null : find(v); if (o) answers[q.id] = o; }
+    }
+    if (!(q.id in answers) && IP_DEFAULTS[q.id]) { answers[q.id] = IP_DEFAULTS[q.id]; flags[q.id] = "default"; }
+    else if (!(q.id in answers)) flags[q.id] = "missing";
+    const why = check.find(c => c.toLowerCase().startsWith(q.id.toLowerCase())); if (why && !flags[q.id]) { flags[q.id] = "check"; notes[q.id] = why.replace(/^[^:]*:\s*/, ""); }
+  });
+  return { answers, flags, notes };
+}
+function ipShow(q, v) { if (v == null || v === "" || (Array.isArray(v) && !v.length)) return ""; if (!q.options) return String(v); return (Array.isArray(v) ? v : [v]).map(id => { const o = q.options.find(x => x.id === id); return o ? o.en : id; }).join(", "); }
+function ipApply(r) {
+  const rec = Store.all().find(x => x.id === r.id) || r;
+  const c = cleanSession(rec); if (c.error) { IP.err = c.error; render(); return; }
+  const rr = c.rec, a = Object.assign({}, rr.answers, IP.out.answers);
+  S.brand = IP.brand; S.sel = IP.sel.slice().sort((x, y) => ARTIFACT_ORDER.indexOf(OUTPUT_TYPES[x].art) - ARTIFACT_ORDER.indexOf(OUTPUT_TYPES[y].art)); S.results = rr.results || {}; S.pastes = rr.pastes || {}; S.typeId = S.sel[0]; S.result = null; S.paste = "";
+  S.saveMsg = ""; S.lang = IP.lang; S.answers = a; S.step = 0; S.errors = []; S.sid = rr.id; S.name = rr.name; S.feasSaved = rr.feas; S.lead = rr.lead; S.created = rr.created; S.tab = "edit";
+  lastSaved = ""; S.libSig = ""; S.screen = "intake"; render(); window.scrollTo(0, 0);
+}
+function ipScreen() {
+  const leads = ipLeads(), r = leads.find(x => x.id === IP.id) || Store.all().find(x => x.id === IP.id) || null, say = m => { IP.msg = m; render(); };
+  const card = (...k) => el("div", { class: "card" }, ...k), h2 = t0 => el("h2", { style: "margin-top:0" }, t0);
+  const lab = (label, ...kids) => el("label", { class: "muted", style: "display:block;margin:10px 0 2px" }, label, ...kids);
+  const pick = el("select", { "aria-label": "Lead", style: "display:block;width:100%", onchange: e => { const x = leads.find(y => y.id === e.target.value); IP.id = x ? x.id : ""; if (x) { IP.brand = x.brand; IP.sel = [BASE[x.brand]]; IP.lang = x.lang === "fr" ? "fr" : IP.lang; } IP.prompt = ""; IP.out = null; IP.err = ""; IP.msg = ""; render(); } },
+    el("option", { value: "" }, "Choose a lead..."), leads.map(x => el("option", Object.assign({ value: x.id }, x.id === IP.id ? { selected: "" } : {}), (x.name || sessionTitle(x)) + " (" + brandFor(x.brand).name.replace("AI with Robert for ", "") + (x.lead ? ", " + (LEAD_LABEL[x.lead.status] || "") : "") + ")")));
+  const cards = [card(h2("1. Pick the lead"), pick, leads.length ? null : el("p", { class: "muted" }, "No leads yet. Add one on the Leads screen first."))];
+  if (r) {
+    const brandSeg = el("div", { class: "seg dark", role: "group", "aria-label": "Brand" }, ["business", "seniors"].map(b => el("button", { "aria-pressed": String(IP.brand === b), onclick: () => { IP.brand = b; IP.sel = [BASE[b]]; IP.prompt = ""; IP.out = null; render(); } }, b === "business" ? "Business" : "Seniors")));
+    const arts = ARTIFACT_ORDER.map(a => { const o = OUTPUT_TYPES[artId(IP.brand, a)]; return el("button", { class: "opt multi", "aria-pressed": String(IP.sel.includes(o.id)), onclick: () => { IP.sel = IP.sel.includes(o.id) ? IP.sel.filter(x => x !== o.id) : IP.sel.concat(o.id); IP.prompt = ""; IP.out = null; render(); } }, el("span", { class: "dot" }), el("span", null, L(o.label), el("small", null, L(o.desc)))); });
+    const langSeg = el("div", { class: "seg dark", role: "group", "aria-label": "Session language" }, ["en", "fr"].map(code => el("button", { "aria-pressed": String(IP.lang === code), onclick: () => { IP.lang = code; IP.prompt = ""; render(); } }, code === "en" ? "English" : "Français")));
+    cards.push(card(h2("What the AI will be told"), el("pre", { style: "white-space:pre-wrap;word-break:break-word;font:inherit;margin:0 0 8px" }, ipFacts(r).join("\n")), el("p", { class: "muted", style: "margin:0" }, "Contact details are never included. Emails and phone numbers in your notes are removed."),
+      lab("Anything else you know about them (optional)", el("textarea", { rows: "3", maxlength: "1000", placeholder: "Call notes, what they said they need. No names.", style: "display:block;width:100%", oninput: e => { IP.extra = e.target.value; } }, IP.extra))));
+    cards.push(card(h2("2. Choose what to build"), brandSeg, el("p", { class: "muted" }, "What do you want to build for them? Pick one or more."), arts, IP.sel.length ? null : el("p", { class: "muted", role: "alert" }, "Pick at least one."),
+      el("p", { class: "muted" }, "Session language (the deliverable's language)"), langSeg,
+      el("button", { class: "btn primary", style: "margin-top:12px", disabled: !IP.sel.length, onclick: async () => { IP.prompt = ipPrompt(r); IP.err = ""; IP.msg = (await copyText(IP.prompt)) ? "Prompt copied (" + ipQs().length + " questions). Paste it into a free AI chat that can browse the web, then come back with its reply." : "Could not copy automatically. Select the text below and copy it."; render(); } }, "Build and copy the prompt")));
+  }
+  if (r && IP.prompt) {
+    cards.push(card(h2("The prompt"), el("textarea", { readonly: "", rows: "8", "aria-label": "Prompt", style: "display:block;width:100%;font-size:13px", onfocus: e => e.target.select() }, IP.prompt),
+      el("button", { class: "btn sm", style: "margin-top:8px", onclick: async () => say((await copyText(IP.prompt)) ? "Prompt copied." : "Could not copy.") }, "Copy it again"),
+      el("p", { class: "muted", style: "margin:8px 0 0;font-size:13px" }, "Use Gemini or ChatGPT so it can read their website. If the chat cannot browse, it will use only the facts above.")));
+    cards.push(card(h2("3. Paste the AI's reply"), el("textarea", { rows: "6", placeholder: "Paste the whole reply here", style: "display:block;width:100%", oninput: e => { IP.reply = e.target.value; } }, IP.reply),
+      el("button", { class: "btn primary", style: "margin-top:10px", onclick: () => { try { IP.out = ipRead(IP.reply); IP.err = ""; IP.msg = ""; } catch (e) { IP.err = e.message; IP.out = null; } render(); } }, "Read the reply")));
+  }
+  if (r && IP.out) {
+    const qs = ipQs(), o = IP.out, miss = qs.filter(q => o.flags[q.id] === "missing" && q.required).length;
+    const chip = (k, txt) => el("span", { class: "pill", style: "margin-left:6px;background:" + (k === "missing" ? "#FEF3F2;color:#7A271A" : "#FEF0C7;color:#7A4B00") }, txt);
+    cards.push(card(h2("4. Check the answers"), el("p", { class: "muted" }, "Review each answer before you start. You can still change any of them in the intake." + (miss ? " " + miss + " required question(s) are empty: you will fill those in." : "")),
+      qs.map(q => el("div", { style: "border-top:1px solid #e3e8ef;padding:8px 0" }, el("div", { style: "font-weight:700" }, q.label.en, o.flags[q.id] === "missing" && q.required ? chip("missing", "Empty") : o.flags[q.id] === "default" ? chip("default", "Default: confirm") : o.flags[q.id] === "check" ? chip("check", "Check") : null),
+        el("div", { style: "margin-top:2px;white-space:pre-wrap;word-break:break-word" }, ipShow(q, o.answers[q.id]) || "—"), o.notes[q.id] ? el("div", { class: "muted", style: "font-size:13px" }, o.notes[q.id]) : null)),
+      el("button", { class: "btn primary", style: "margin-top:12px", onclick: () => ipApply(r) }, "Start the session with these answers")));
+  }
+  return shell(el("h1", null, "Pre-fill the intake from a lead"), el("p", { class: "muted" }, "Pick a lead and the assets. You get one prompt for a free AI chat; its reply fills in the intake questions. Nothing is sent from here."),
+    IP.msg ? el("div", { class: "note", role: "status" }, IP.msg) : null, IP.err ? el("div", { class: "note warn", role: "alert" }, IP.err) : null, ...cards);
+}
+/* ==========================================================================
+   WORKSHOP FLYER  -  one-page A4 PDF for a talk or workshop in the Speaking tracker, with the talk's own QR code (campaign talk-<slug>). No AI step: the
+   text is what you type. Opened from a talk card ("Make a flyer (PDF)"). See docs/common-edits.md "Workshop flyer".
+   ========================================================================== */
+const FL = { id: "", d: null, f: null, pdf: "", busy: false, msg: "" };
+const FL_TXT = {
+  en: { when: "When", where: "Where", cost: "Cost", learn: "What you will learn", scan: "Scan to learn more", kick: { seniors: "Workshop", business: "Talk" }, how: { seniors: "Questions? Call 514-250-8491.", business: "Scan the code for a free 2-minute feasibility check." } },
+  fr: { when: "Quand", where: "Où", cost: "Coût", learn: "Ce que vous apprendrez", scan: "Balayez pour en savoir plus", kick: { seniors: "Atelier", business: "Conférence" }, how: { seniors: "Des questions ? Appelez le 514-250-8491.", business: "Balayez le code pour une vérification de faisabilité gratuite de 2 minutes." } }
+};
+const flWhen = (d, L) => d.date ? new Date(d.date + "T12:00:00").toLocaleDateString(L === "fr" ? "fr-CA" : "en-CA", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "America/Toronto" }) : "";
+function openFlyer(r) {
+  const d = r.d, L = d.lang === "fr" ? "fr" : "en", T = FL_TXT[L];
+  Object.assign(FL, { id: r.id, d, pdf: "", busy: false, msg: "", f: { lang: L, kicker: T.kick[d.site], title: d.title || d.org, when: flWhen(d, L), place: d.place || "", cost: "", bullets: "", how: T.how[d.site] } });
+  S.screen = "flyer"; render(); window.scrollTo(0, 0);
+}
+function flyerPage(f, d) {
+  const B = brandFor(d.site), c = B.colors, T = FL_TXT[f.lang], acc = c.accentText || c.blue, sen = d.site === "seniors", url = talkUrl(Object.assign({}, d, { lang: f.lang }));
+  const qr = el("div", { style: "width:210px;height:210px;flex:none;background:#fff;padding:10px;border-radius:12px;box-sizing:border-box" }); qr.innerHTML = talkQr(url).createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  const svg = qr.querySelector("svg"); if (svg) { svg.setAttribute("width", "190"); svg.setAttribute("height", "190"); }
+  const rows = [[T.when, f.when], [T.where, f.place], [T.cost, f.cost]].filter(x => String(x[1] || "").trim());
+  const bl = String(f.bullets || "").split(/\n+/).map(x => x.trim()).filter(Boolean).slice(0, 4), big = String(f.title || "").length > 55;
+  return el("div", { style: "width:794px;height:1123px;box-sizing:border-box;overflow:hidden;background:#fff;position:relative;font-family:Arial,Helvetica,sans-serif" },
+    el("div", { style: "background:" + c.navy + ";padding:20px 44px;color:#fff;display:flex;align-items:center;gap:16px" }, el("img", { src: B.logo, alt: B.name, style: "height:62px;width:62px;border-radius:10px;background:#fff" }), el("div", { style: "font:700 22px/1.2 Arial,sans-serif" }, B.name)),
+    el("div", { style: "height:6px;background:" + c.blue }),
+    el("div", { style: "padding:34px 44px 0" },
+      f.kicker ? el("div", { style: "font:700 16px/1 Arial,sans-serif;color:" + acc + ";text-transform:uppercase;letter-spacing:1px" }, f.kicker) : null,
+      el("div", { style: "font:700 " + (big ? 34 : 42) + "px/1.15 Arial,sans-serif;color:" + c.navy + ";margin-top:10px" }, f.title),
+      rows.length ? el("div", { style: "margin-top:26px;background:" + c.light + ";border-left:6px solid " + c.blue + ";border-radius:0 12px 12px 0;padding:14px 22px" }, rows.map(([k, v]) => el("div", { style: "display:flex;gap:16px;margin:8px 0" }, el("div", { style: "flex:none;width:96px;font:700 17px/1.35 Arial,sans-serif;color:" + acc }, k), el("div", { style: "font:19px/1.35 Arial,sans-serif;color:" + c.navy }, v)))) : null,
+      bl.length ? el("div", { style: "margin-top:26px" }, el("div", { style: "font:700 18px/1 Arial,sans-serif;color:" + c.navy + ";text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px" }, T.learn),
+        bl.map((b, i) => el("div", { style: "display:flex;gap:14px;align-items:flex-start;margin:10px 0" }, el("div", { style: "flex:none;width:30px;height:30px;border-radius:50%;background:" + c.navy + ";color:#fff;font:700 16px/30px Arial,sans-serif;text-align:center" }, String(i + 1)), el("div", { style: "font:19px/1.35 Arial,sans-serif;color:#1f2933" }, b)))) : null,
+      el("div", { style: "display:flex;align-items:center;gap:24px;margin-top:30px;background:" + c.navy + ";border-radius:14px;padding:22px 26px;color:#fff" }, qr,
+        el("div", { style: "min-width:0" }, el("div", { style: "font:700 28px/1.2 Arial,sans-serif;color:" + (sen ? c.sky : c.blue) }, T.scan), f.how ? el("div", { style: "font:18px/1.4 Arial,sans-serif;color:#fff;margin-top:8px" }, f.how) : null, el("div", { style: "font:12px/1.35 Arial,sans-serif;color:#fff;margin-top:8px;word-break:break-all" }, url.split("?")[0])))),
+    el("div", { style: "position:absolute;left:0;right:0;bottom:0;padding:9px 44px;border-top:1px solid #d9dee5;font:10.5px/1.4 Arial,sans-serif;color:#52606d;text-align:center" }, B.line1, el("br"), B.line2));
+}
+async function flPdf(f, d) {
+  for (const u of PDF_LIBS) await loadScriptOnce(u);
+  const node = flyerPage(f, d), stage = el("div", { style: "position:fixed;left:-10000px;top:0;width:794px;background:#fff" }, node); document.body.append(stage);
+  try {
+    await new Promise(r => setTimeout(r, 30));
+    const cv = await window.html2canvas(node, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+    const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "a4", compress: true });
+    pdf.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 595.28, 841.89);
+    return pdf.output("blob");
+  } finally { stage.remove(); }
+}
+function flyerScreen() {
+  const f = FL.f, d = FL.d;
+  if (!f || !d) return shell(el("h1", null, "Workshop flyer"), el("p", { class: "muted" }, "Open a talk in Speaking engagements first."));
+  const chg = (k, v) => { FL.f[k] = v; if (FL.pdf) { URL.revokeObjectURL(FL.pdf); FL.pdf = ""; } FL.msg = ""; };
+  const field = (label, k, ph, rows) => el("label", { class: "muted", style: "display:block;margin:10px 0 2px" }, label, rows ? el("textarea", { rows: String(rows), placeholder: ph || "", style: "display:block;width:100%;margin-top:2px", onchange: e => { chg(k, e.target.value); render(); } }, f[k])
+    : el("input", { type: "text", value: f[k], placeholder: ph || "", style: "display:block;width:100%;margin-top:2px", onchange: e => { chg(k, e.target.value); render(); } }));
+  const sc = Math.min(1, (window.innerWidth - 48) / 794), banner = FL.msg ? el("div", { class: "note", role: "status" }, FL.msg) : null;
+  const pageBox = el("div", { style: "width:" + Math.round(794 * sc) + "px;height:" + Math.round(1123 * sc) + "px;overflow:hidden;border:1px solid #d9dee5;margin:8px 0" }, el("div", { style: "transform:scale(" + sc + ");transform-origin:0 0;width:794px;height:1123px" }, flyerPage(f, d)));
+  return shell(el("h1", null, "Workshop flyer"), el("p", { class: "muted" }, "A one-page PDF for " + (d.title || d.org) + ", with this talk's QR code. Type what you want it to say. Nothing is generated by AI, so check every line."), banner,
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "What it says"),
+      el("label", { class: "muted", style: "display:block;margin:10px 0 2px" }, "Flyer language (headings and the date)", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { const old = f.lang, L = e.target.value, O = FL_TXT[old], N = FL_TXT[L]; if (f.kicker === O.kick[d.site]) f.kicker = N.kick[d.site]; if (f.how === O.how[d.site]) f.how = N.how[d.site]; if (f.when === flWhen(d, old)) f.when = flWhen(d, L); chg("lang", L); render(); } }, [["en", "English"], ["fr", "Français"]].map(([v, n]) => el("option", Object.assign({ value: v }, f.lang === v ? { selected: "" } : {}), n)))),
+      field("Small heading above the title", "kicker", "Workshop"), field("Title", "title", ""), field("When (add the time)", "when", "Thursday, March 5, 2:00 pm"), field("Where", "place", "Room and address"), field("Cost (leave blank to hide)", "cost", "Free, or the price"),
+      field("What people will learn (one per line, up to 4)", "bullets", "Spot a scam message\nAsk an AI tool a good question", 4), field("Line next to the QR code", "how", "")),
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "Preview"), pageBox,
+      el("button", { class: "btn primary", disabled: FL.busy, onclick: async () => { FL.busy = true; FL.msg = "Making the PDF..."; render(); try { const b = await flPdf(f, d); if (FL.pdf) URL.revokeObjectURL(FL.pdf); FL.pdf = URL.createObjectURL(b); FL.msg = "PDF ready. Tap Download PDF."; } catch (e) { FL.msg = "Could not make the PDF (it needs an internet connection the first time). " + (e.message || ""); } FL.busy = false; render(); } }, "Make the PDF"),
+      FL.pdf ? el("a", { class: "btn", href: FL.pdf, download: "Flyer-" + (d.slug || "talk") + "-" + f.lang + ".pdf", style: "text-decoration:none;display:inline-block;margin-left:8px" }, "Download PDF") : null));
+}
+/* ==========================================================================
+   PITCH BUILDER  -  find clients. Paste what a local business says on its website, get a prompt for a free AI chat, paste the
+   reply back, get a branded one-page pitch (PDF, English and/or French), a plain-text email with subject, and a short LinkedIn
+   message. "I sent it" adds the prospect to Leads (stage "Invited to call", with a follow-up date). Nothing is saved except that
+   lead; the prospect's logo stays in memory only. Business brand only. See docs/common-edits.md "Pitch builder".
+   ========================================================================== */
+const PT_INDUSTRY = [["", "Choose..."], ["dental or health practice", "Dental or health practice"], ["trades and contractors", "Trades and contractors"], ["accounting and bookkeeping", "Accounting and bookkeeping"], ["legal and notary", "Legal and notary"], ["real estate and property", "Real estate and property"], ["retail or online shop", "Retail or online shop"], ["restaurant and food", "Restaurant and food"], ["fitness and wellness", "Fitness and wellness"], ["marketing and creative", "Marketing and creative"], ["other professional services", "Other professional services"]];
+const PT_TXT = {
+  en: { prep: "Prepared for", how: "How we would start", steps: ["Free feasibility check (2 minutes)", "A short call, no obligation", "A documented workflow built around your task"], cta: "Start with the free feasibility check", ex: "For example",
+    note: "Examples illustrate what a standard low-cost AI plan can do and use templates and anonymised wording; results depend on your own tasks and are confirmed with you first. Prepared from public information on your website. Independent consultancy, not connected to {c} or any software vendor.",
+    who: "Robert Simon, Montr\u00E9al. 25+ years in digital innovation.", chkLine: "Tell us your tools and what you would like to speed up. We tell you, in plain words, what a standard plan can and cannot do for it.", hi: "Hi {n},", hi0: "Hello,", chk: "Free feasibility check (2 minutes): ", off: "If you would rather not hear from me again, just reply \"no thanks\" and I will not write again.", lang: "English" },
+  fr: { prep: "Préparé pour", how: "Comment nous commencerions", steps: ["Vérification de faisabilité gratuite (2 minutes)", "Un court appel, sans engagement", "Un flux de travail documenté, conçu autour de votre tâche"], cta: "Commencez par la vérification de faisabilité gratuite", ex: "Par exemple",
+    note: "Les exemples illustrent ce qu’un forfait d’IA abordable peut faire, avec des modèles et des formulations anonymisées; les résultats dépendent de vos propres tâches et sont confirmés avec vous au préalable. Préparé à partir de renseignements publics sur votre site Web. Cabinet indépendant, sans lien avec {c} ni avec un fournisseur de logiciels.",
+    who: "Robert Simon, Montr\u00E9al. Plus de 25 ans en innovation num\u00E9rique.", chkLine: "Dites-nous quels outils vous utilisez et ce que vous aimeriez acc\u00E9l\u00E9rer. Nous vous disons, en mots simples, ce qu\u2019un forfait standard peut et ne peut pas faire.", hi: "Bonjour {n},", hi0: "Bonjour,", chk: "Vérification de faisabilité gratuite (2 minutes) : ", off: "Si vous préférez que je ne vous écrive plus, répondez simplement « non merci » et je ne le ferai plus.", lang: "Français" }
+};
+const PT_INDUSTRY_S = [["", "Choose..."], ["public library", "Public library"], ["retirement residence", "Retirement residence"], ["community or senior centre", "Community or senior centre"], ["municipal recreation department", "Municipal recreation department"], ["cultural or religious community", "Cultural or religious community"], ["club or association", "Club or association"], ["other organization serving seniors", "Other organization serving seniors"]];
+const PT_SEN = {
+  en: { who: "Robert Simon, patient AI tutor, Montr\u00E9al. 25+ years in digital innovation.", chkLine: "A short call to hear what your members would enjoy learning. No cost, no commitment.", steps: ["A short, no-obligation call about your members", "We choose a topic and date that suit them", "A friendly workshop, in person or online, in English or French"], cta: "Let's talk about a workshop for your members", chk: "More about the workshops: ",
+    note: "Examples show the kind of topics we can cover; the content is adapted with you and to your members' needs. Prepared from public information on your website. Independent tutoring practice, not connected to {c} or to any technology company or employer." },
+  fr: { who: "Robert Simon, tuteur patient en IA, Montr\u00E9al. Plus de 25 ans en innovation num\u00E9rique.", chkLine: "Un court appel pour savoir ce que vos membres aimeraient apprendre. Sans frais, sans engagement.", steps: ["Un court appel, sans engagement, au sujet de vos membres", "Nous choisissons un sujet et une date qui leur conviennent", "Un atelier convivial, en personne ou en ligne, en fran\u00E7ais ou en anglais"], cta: "Parlons d\u2019un atelier pour vos membres", chk: "En savoir plus sur les ateliers : ",
+    note: "Les exemples montrent le genre de sujets possibles; le contenu est adapt\u00E9 avec vous et aux besoins de vos membres. Pr\u00E9par\u00E9 \u00E0 partir de renseignements publics sur votre site Web. Pratique de formation ind\u00E9pendante, sans lien avec {c}, avec une entreprise de technologie ni avec un employeur." } };

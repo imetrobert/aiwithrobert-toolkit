@@ -1,0 +1,75 @@
+[index.html lines 4562-4635; generated piece, edit index.html itself]
+async function svSave() {
+  const v = svState(), f = v.form;
+  if (!String(f.first_name || "").trim() && !String(f.email || "").trim()) { v.err = "Please fill in at least a name or email before saving."; render(); return; }
+  v.stage = "saving"; v.err = ""; render();
+  const row = {}; SV_COLS.forEach(k => { if (k in f) row[k] = f[k]; });
+  row.manually_reviewed = true; row.topics = f.topics || []; row.ongoing_support = f.ongoing_support || [];
+  ["workshop_date"].forEach(k => { if (!row[k]) row[k] = null; });
+  const r = await sbReq("POST", "survey_responses", [row], "return=minimal");
+  if (!r.ok) { v.err = svErr(r); v.stage = "review"; render(); return; }
+  v.rows = null; v.status = "idle";
+  if (v.idx + 1 < v.items.length) { v.idx++; v.form = v.items[v.idx]; v.stage = "review"; v.err = ""; render(); window.scrollTo(0, 0); return; }
+  v.msg = v.items.length > 1 ? "Saved " + v.items.length + " surveys." : "Survey saved."; S.screen = "surveys"; render(); window.scrollTo(0, 0); svLoad();
+}
+function svStart(items, name) { const v = svState(); v.items = items.map(x => svMerge(x, name)); v.idx = 0; v.form = v.items[0]; v.stage = "review"; v.err = ""; render(); window.scrollTo(0, 0); }
+function svAddScreen() {
+  const v = svState(), key = (() => { try { return localStorage.getItem("gemini_api_key") || ""; } catch (e) { return ""; } })();
+  let body;
+  if (v.stage === "review" || v.stage === "saving") body = svReviewBlock();
+  else if (v.stage === "extracting") body = el("div", { class: "card", style: "text-align:center" }, el("p", { style: "font-weight:700" }, "Reading the survey..."), el("p", { class: "muted" }, v.log));
+  else if (v.stage === "staged") body = el("div", { class: "card" }, el("h2", { style: "margin-top:0;font-size:18px" }, "Ready to read"),
+    v.err ? el("div", { class: "err", role: "alert" }, v.err) : null,
+    v.files.map((f, i) => el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)" }, el("span", { style: "word-break:break-all" }, (i + 1) + ". " + f.name), el("button", { class: "btn sm", onclick: () => { v.files = v.files.filter((_, j) => j !== i); if (!v.files.length) v.stage = "start"; render(); } }, "Remove"))),
+    v.files.length < 2 ? el("button", { class: "btn", style: "margin-top:10px", onclick: () => svPick(false, fl => { if (fl[0]) { v.files = v.files.concat(fl[0]).slice(0, 2); render(); } }) }, "+ Add second photo (e.g. back of the form)") : el("p", { class: "muted" }, "Both photos are read together as one survey."),
+    el("button", { class: "btn primary", onclick: svRun }, v.files.length > 1 ? "Read both photos" : "Read the survey"),
+    el("button", { class: "btn link", onclick: () => { v.files = []; v.stage = "start"; v.err = ""; render(); } }, "Start over"));
+  else if (v.stage === "paste") body = el("div", { class: "card" }, el("h2", { style: "margin-top:0;font-size:18px" }, "Use a free chatbot (no API key)"),
+    el("ol", { style: "padding-left:20px;line-height:1.6" }, el("li", null, "Tap Copy the prompt."), el("li", null, "Open any chatbot that accepts photos (ChatGPT, Gemini, Claude). Paste the prompt and attach the photo(s) of the survey, front and back."), el("li", null, "Copy its whole reply and paste it below.")),
+    el("button", { class: "btn", onclick: async () => { v.msg = (await copyText(SV_PROMPT)) ? "Prompt copied." : "Could not copy."; v.err = ""; render(); } }, "Copy the prompt"),
+    v.msg ? el("div", { class: "note", role: "status" }, v.msg) : null,
+    v.err ? el("div", { class: "err", role: "alert" }, v.err) : null,
+    el("textarea", { placeholder: "Paste the chatbot's reply here", "aria-label": "Chatbot reply", oninput: e => { v.paste = e.target.value; } }, v.paste),
+    el("button", { class: "btn primary", onclick: () => { try { svStart(svParse(v.paste), "pasted reply"); } catch (e) { v.err = e.message; render(); } } }, "Check and continue"),
+    el("button", { class: "btn link", onclick: () => { v.stage = "start"; v.err = ""; v.msg = ""; render(); } }, "Back"));
+  else body = el("div", null,
+    v.keyOpen || !key ? el("div", { class: "card" }, el("h2", { style: "margin-top:0;font-size:18px" }, "Gemini key (optional, one time)"),
+      el("p", { class: "muted" }, "Only needed for reading photos automatically. Free key at aistudio.google.com/app/apikey. Stored in this browser only and sent only to Google."),
+      el("input", { type: "password", id: "svkey", placeholder: "AIza...", "aria-label": "Gemini API key", value: key }),
+      el("button", { class: "btn", style: "margin-top:8px", onclick: () => { const x = document.getElementById("svkey").value.trim(); if (x) { try { localStorage.setItem("gemini_api_key", x); } catch (e) {} } v.keyOpen = false; render(); } }, "Save key")) : null,
+    el("button", { class: "btn primary", disabled: !key, onclick: () => svPick(true, fl => { if (fl.length) { v.files = fl.slice(0, 2); v.stage = "staged"; v.err = ""; render(); } }) }, "Read a photo or PDF with Gemini"),
+    !key ? el("p", { class: "muted" }, "Save a Gemini key above to use this.") : el("button", { class: "btn link", onclick: () => { v.keyOpen = true; render(); } }, "Change Gemini key"),
+    el("button", { class: "btn", onclick: () => { v.stage = "paste"; v.err = ""; v.msg = ""; render(); } }, "Paste a chatbot's reply instead (no API key)"));
+  return shell(el("h1", null, "Add a survey"), body, el("button", { class: "btn link", onclick: () => { S.screen = "surveys"; render(); window.scrollTo(0, 0); } }, "Back to Surveys"));
+}
+async function svRun() {
+  const v = svState(); let key = ""; try { key = localStorage.getItem("gemini_api_key") || ""; } catch (e) {}
+  if (!key) { v.stage = "start"; v.keyOpen = true; render(); return; }
+  v.stage = "extracting"; v.err = ""; v.log = v.files.length > 1 ? "Sending both photos to Gemini..." : "Sending to Gemini..."; render();
+  try { const items = await svGemini(v.files, key); const nm = v.files.map(f => f.name).join(" + "); v.files = []; svStart(items, nm); }
+  catch (e) { v.err = e.message || "Something went wrong."; v.stage = "staged"; render(); }
+}
+
+function render() {
+  document.documentElement.lang = S.ui;
+  document.title = BRANDING.appName;
+  applyBranding(brandFor(S.brand));
+  persist();
+  markSeenNow();
+  const root = document.getElementById("root");
+  if (S.auth.status === "checking") { root.replaceChildren(shell(el("p", { class: "muted", style: "margin-top:40px;text-align:center" }, t("checking")))); return; }
+  if (S.auth.status !== "in") { root.replaceChildren(loginScreen()); return; }
+  if (!Cloud.started) { Cloud.started = true; setTimeout(() => Cloud.sync(), 300); setTimeout(() => { capLoad(); wlLoad(); inqLoad(); svLoad(); }, 900); }
+  const screens = { intake: intakeScreen, hub: hubScreen, composer: composerScreen, import: importScreen, edit: editScreen, sessions: sessionsScreen, feas: feasScreen, wspreview: wsScreen, talks: talksScreen, pitch: ptScreen, finder: fdScreen, reply: rpScreen, ipre: ipScreen, flyer: flyerScreen, testimonials: tmScreen, leads: leadsScreen, cap: capScreen, analytics: analyticsScreen, surveys: surveysScreen, svadd: svAddScreen, wait: waitScreen, inq: inqScreen };
+  root.replaceChildren(...[(screens[S.screen] || homeScreen)(), S.modal && S.screen === "edit" ? leaveModal() : null].filter(Boolean));
+  const hd = document.querySelector("header.top"); if (hd) document.documentElement.style.setProperty("--hh", hd.offsetHeight + "px"); /* the Start/Save bar sticks just under the header */
+}
+
+bootAuth();
+render();
+setInterval(persist, 2500);
+addEventListener("pagehide", persist);
+document.addEventListener("visibilitychange", () => { if (document.hidden) persist(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,261 @@
+[index.html lines 1856-2115; generated piece, edit index.html itself]
+function fxDocBuild(kind, lang) {
+  const f = S.feasSaved, caps = loadCaps(), tool = f && caps.tools.find(x => x.id === f.tool);
+  if (!tool) return null;
+  const X = FXD[lang], ev = fxEval(caps, tool.id, f.reqs), name = (S.name || "").trim(), rate = (caps.fx && caps.fx.rate) || 1.4;
+  const mny = n => lang === "fr" ? Math.round(n).toLocaleString("fr-CA") + " $" : "$" + Math.round(n).toLocaleString("en-CA");
+  const lab = r => (lang === "fr" && X.req[r.id]) || r.label, res = v => X.res[v] || v;
+  const cost = fxCost(tool, f.users, rate), costLine = cost ? X.costLine(mny(cost.lo), mny(cost.hi), f.users) : "";
+  const doc = { schema_version: 1, session_type: "business", output_type: kind, language: lang, title: "", intro: "", blocks: [] }, B = doc.blocks;
+  const asked = (f.request ? f.request + "\n" : "") + ev.rows.map(x => "- " + lab(x.req)).join("\n");
+  if (kind === "assessment") {
+    doc.title = X.assessT; doc.intro = X.forName(name) + X.assessIntro(tool.name, caps.verified);
+    B.push({ type: "section", heading: X.askH, body: asked.trim() || X.noAsk },
+      { type: "comparison_table", heading: X.tableH(tool.name), columns: X.cols, rows: ev.rows.map(x => [lab(x.req), res(x.cell.v), x.cell.n || "-"]) },
+      { type: "section", heading: X.summaryH, body: X.summary[ev.overall] || X.summary.partial },
+      { type: "section", heading: X.planH, body: X.plan(tool.name, tool.price, costLine) },
+      { type: "next_steps", items: X.nextA }, { type: "disclaimer", body: X.discA(caps.verified) });
+  } else if (kind === "workflow_doc") {
+    doc.title = X.workT; doc.intro = X.forName(name) + X.workIntro(tool.name);
+    B.push({ type: "section", heading: X.howH, body: X.plan(tool.name, tool.price, costLine) });
+    ev.rows.forEach(x => { const w = NEED_WF[x.req.id]; if (!w || x.cell.v === "no") return; const d = w[lang];
+      B.push({ type: "workflow", heading: lab(x.req), purpose: d.purpose + (x.cell.v === "yes" ? "" : " (" + res(x.cell.v) + (x.cell.n ? ": " + x.cell.n : "") + ")"), steps: d.steps, reuse: d.reuse }); });
+    const no = ev.rows.filter(x => x.cell.v === "no");
+    if (no.length) B.push({ type: "tip", style: "safety", body: X.purposeNo + " " + no.map(x => lab(x.req)).join("; ") });
+    if (f.reqs.includes("priv")) B.push({ type: "tip", style: "safety", body: X.privTip });
+    B.push({ type: "next_steps", items: X.nextW }, { type: "disclaimer", body: X.discA(caps.verified) });
+  } else {
+    const fee = fxFee(ev, f.flows), Q = fxLines(f, ev);
+    doc.title = X.propT; doc.intro = X.forName(name) + X.propIntro(tool.name);
+    const deliver = ev.rows.filter(x => x.cell.v !== "no" && NEED_WF[x.req.id]).map(x => lab(x.req) + (x.cell.v === "yes" ? "" : " (" + res(x.cell.v) + ")"));
+    const items = [].concat(f.assess ? [X.delAssess] : [], f.flows ? deliver : [], f.train > 0 ? [X.delTrain(f.train)] : []);
+    B.push({ type: "section", heading: X.scopeH, body: asked.trim() || X.noAsk });
+    if (items.length) B.push({ type: "section", heading: X.deliverH, body: X.deliverIntro }, { type: "steps", heading: X.steps, items });
+    const rows = [];
+    if (f.assess) rows.push([X.rowAssess(f.users <= FX_PRICE.assessSmallMax), mny(Q.assess)]);
+    if (f.flows) rows.push([X.rowBase(f.flows, mny(FX_PRICE.workflow)), mny(Q.wf)]);
+    if (Q.cond) rows.push([X.rowCond(Q.n * f.flows, mny(FX_PRICE.partialAdd)), mny(Q.cond)]);
+    if (f.train > 0) rows.push([X.rowTrain(f.train), mny(Q.train)]);
+    if (Q.saving) rows.push([X.rowBundle, "-" + mny(Q.saving)]);
+    rows.push([X.rowTotal, mny(Q.total)], [X.rowSub, X.rowSubVal(costLine.replace(/^[^:]+: /, ""))]);
+    B.push({ type: "comparison_table", heading: X.investH, columns: X.invCols, rows });
+    const no = ev.rows.filter(x => x.cell.v === "no");
+    if (no.length) B.push({ type: "section", heading: X.notInH, body: X.notIn + "\n" + no.map(x => "- " + lab(x.req)).join("\n") });
+    B.push({ type: "next_steps", items: X.nextP }, { type: "disclaimer", body: X.discP(caps.verified) });
+  }
+  return doc;
+}
+function fxMakeDoc(kind) {
+  const id = "business_" + kind, ty = OUTPUT_TYPES[id], lang = S.lang === "fr" ? "fr" : "en";
+  const d = fxDocBuild(kind, lang);
+  if (!d) { S.fx.msg = "Choose one plan (not Compare all four), save the check, then build."; render(); return; }
+  const r = validateText(JSON.stringify(d), ty, lang);
+  if (r.errors.length) { S.fx.msg = "Could not build: " + r.errors[0]; render(); return; }
+  syncCur();
+  if (!S.sel.includes(id)) S.sel = S.sel.concat(id);
+  S.results[id] = r.data; S.typeId = id; S.result = r.data; S.paste = ""; S.errors = []; S.tab = "preview"; S.screen = "edit";
+  lastSaved = ""; render(); window.scrollTo(0, 0);
+}
+function fxSetLang(lang) {
+  S.lang = lang;
+  Object.keys(S.results).forEach(id => { if (OUTPUT_TYPES[id] && OUTPUT_TYPES[id].local) delete S.results[id]; });
+  if (S.result && S.typeId && OUTPUT_TYPES[S.typeId].local) S.result = null;
+  lastSaved = ""; render();
+}
+function openFeas(rec) {
+  openSession(rec);
+  const f = S.feasSaved; if (!f) return;
+  S.fx = { tool: f.tool, reqs: f.reqs.slice(), request: f.request, msg: "", imp: "", users: f.users, flows: f.flows, assess: !!f.assess, train: f.train || 0 };
+  S.screen = "feas"; render(); window.scrollTo(0, 0);
+}
+async function fxSave(caps) {
+  const f = S.fx;
+  if (!f.reqs.length && !(f.request || "").trim()) { f.msg = "Tick at least one need or add notes before saving."; render(); return; }
+  if (!S.sid) { S.brand = "business"; S.sel = [BASE.business]; S.typeId = BASE.business; S.sid = newId(); S.created = Date.now(); S.answers = {}; S.results = {}; S.pastes = {}; S.result = null; S.paste = ""; S.step = 0; S.lang = S.lang || "en"; }
+  const tool = f.tool === "all" ? null : caps.tools.find(t => t.id === f.tool);
+  S.feasSaved = { tool: f.tool, reqs: f.reqs.slice(), users: f.users, flows: f.flows, assess: !!f.assess, train: f.train || 0, request: (f.request || "").trim(), verdict: tool ? fxEval(caps, tool.id, f.reqs).overall : "", verified: caps.verified, saved: Date.now() };
+  lastSaved = ""; persist(); f.msg = "Saving..."; render();
+  await Cloud.flush();
+  const c = S.cloud.status;
+  f.msg = (c === "ok" ? "Check saved to your library and cloud account." : "Check saved on this device. Cloud copy: " + (c === "setup" ? "not set up yet." : c === "offline" ? "offline, will retry." : "problem, will retry.")) + " Find it under Saved materials.";
+  render();
+}
+/* "At capacity" mode for the public sites + their waitlist. Tables and functions: migration/site_capacity.sql.
+   The sites only call site_capacity(); this screen writes site_status. Times are entered in this device's clock (Montreal). */
+const CAP_SITES = [{ id: "seniors", name: "Seniors site", url: "seniors.aiwithrobert.com" }, { id: "business", name: "Business site", url: "biz.aiwithrobert.com" }];
+async function sbReq(method, path, body, prefer) {
+  const k = await Cloud.tok(); if (!k) return { ok: false, status: 401, json: null };
+  const c = new AbortController(), to = setTimeout(() => c.abort(), 20000);
+  try {
+    const r = await fetch(AUTH.url + "/rest/v1/" + path, { method, signal: c.signal, body: body ? JSON.stringify(body) : undefined,
+      headers: Object.assign({ apikey: AUTH.key, Authorization: "Bearer " + k.access, "Content-Type": "application/json" }, prefer ? { Prefer: prefer } : {}) });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, json: j };
+  } catch (e) { return { ok: false, status: 0, json: null }; } finally { clearTimeout(to); }
+}
+function capErr(r) { return r.status === 401 ? "Sign in again." : r.status === 404 || (r.json && /does not exist|schema cache|PGRST20/i.test(JSON.stringify(r.json))) ? "Run migration/site_capacity.sql in Supabase first." : r.status === 0 ? "Offline. Try again." : "Problem (HTTP " + r.status + ")."; }
+/* "on" = at capacity now; "scheduled" = a window starts later; "off" = open. Same rule as the site_capacity() function. */
+function capState(r, now) {
+  if (!r) return { k: "off" };
+  const st = r.start_at ? Date.parse(r.start_at) : null, en = r.end_at ? Date.parse(r.end_at) : null;
+  if (r.manual_on) return { k: "on", why: "Switched on by hand" };
+  if (st !== null && st <= now && (en === null || now < en)) return { k: "on", why: "Scheduled window is active" + (en ? " until " + capFmt(r.end_at) : "") };
+  if (st !== null && st > now) return { k: "scheduled", why: "Starts " + capFmt(r.start_at) + (en ? ", ends " + capFmt(r.end_at) : "") };
+  return { k: "off" };
+}
+function capFmt(iso) { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }); }
+/* Plain-words schedule line for a site row: "from X to Y" / "from X (no end set)", plus the reopening date when set. */
+function capReopen(r) { if (!r || !r.reopen_date) return ""; const d = new Date(r.reopen_date + "T12:00:00"); return isNaN(d) ? "" : d.toLocaleDateString("en-CA", { dateStyle: "medium" }); }
+function capWindow(r) {
+  if (!r || !r.start_at) return "";
+  return "from " + capFmt(r.start_at) + (r.end_at ? " to " + capFmt(r.end_at) : " (no end set)");
+}
+function capLocal(iso) { if (!iso) return ""; const d = new Date(iso); if (isNaN(d)) return ""; const z = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + "T" + z(d.getHours()) + ":" + z(d.getMinutes()); }
+async function capLoad() {
+  if (S.auth.status !== "in" || S.cap.status === "loading") return; S.cap.status = "loading";
+  const r = await sbReq("GET", "site_status?select=*");
+  if (r.ok && Array.isArray(r.json)) { S.cap.rows = {}; r.json.forEach(x => { S.cap.rows[x.site] = x; }); S.cap.status = "ok"; S.cap.msg = ""; }
+  else { S.cap.status = "error"; S.cap.msg = capErr(r); }
+  if (["home", "cap"].includes(S.screen)) render();
+}
+async function capSave(site, patch) {
+  /* site is one id, or an array of ids (the "both sites" tick): one request saves them all. */
+  const ids = Array.isArray(site) ? site : [site], stamp = new Date().toISOString();
+  const rowsOut = ids.map(id => Object.assign({ site: id, manual_on: false, start_at: null, end_at: null, reopen_date: null }, (S.cap.rows && S.cap.rows[id]) || {}, patch, { updated_at: stamp }));
+  S.cap.msg = "Saving...", render();
+  const r = await sbReq("POST", "site_status?on_conflict=site", rowsOut, "resolution=merge-duplicates,return=representation");
+  if (r.ok && Array.isArray(r.json) && r.json.length) { r.json.forEach(x => { S.cap.rows[x.site] = x; }); S.cap.msg = ids.map(id => CAP_SITES.find(x => x.id === id).name).join(" and ") + " saved. " + (ids.length > 1 ? "They show" : "It shows") + " on the live site within seconds."; }
+  else S.cap.msg = "Not saved. " + capErr(r);
+  render();
+}
+function capScreen() {
+  const now = Date.now(), rows = S.cap.rows || {};
+  const cards = CAP_SITES.map(site => {
+    const r = rows[site.id] || null, st = capState(r, now), col = { on: "#B42318", scheduled: "#14632F", off: "#14632F" }[st.k];
+    const label = { on: "AT CAPACITY", scheduled: "OPEN FOR REQUESTS", off: "OPEN FOR REQUESTS" }[st.k], target = () => (S.cap.both !== false ? CAP_SITES.map(x => x.id) : site.id), reo = capReopen(r);
+    const sIn = el("input", { type: "datetime-local", "aria-label": site.name + " start", value: capLocal(r && r.start_at) }),
+      eIn = el("input", { type: "datetime-local", "aria-label": site.name + " end", value: capLocal(r && r.end_at) }),
+      dIn = el("input", { type: "date", "aria-label": site.name + " expected reopening date", value: (r && r.reopen_date) || "" });
+    return el("div", { class: "card", style: "border-left:10px solid " + col },
+      el("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, el("h2", { style: "margin:0;flex:1" }, site.name),
+        el("span", { class: "vd", style: "background:" + col + ";color:#fff;border-color:" + col }, label),
+        st.k === "scheduled" ? el("span", { class: "vd", style: "background:#B45309;color:#fff;border-color:#B45309" }, "At capacity " + capWindow(r)) : null),
+      el("p", { class: "muted", style: "margin:4px 0 8px" }, site.url + (st.k === "on" ? " · " + (r && r.manual_on ? "Switched on by hand" : "At capacity " + capWindow(r)) + (reo ? " · Visitors are told it reopens " + reo : "") : st.k === "scheduled" && reo ? " · Visitors will be told it reopens " + reo : "")),
+      st.k === "on" ? el("div", { class: "note warn" }, "Phone number, discovery and booking buttons are hidden. Visitors see the fully booked notice and the waitlist form. Also pause your Google booking page: its link still works for anyone who has it.") : null,
+      st.k === "on" || st.k === "scheduled"
+        ? el("button", { class: "btn", onclick: () => capSave(site.id, { manual_on: false, start_at: null, end_at: null }) }, "Open for requests now (clears the schedule)")
+        : el("button", { class: "btn primary", onclick: () => capSave(target(), { manual_on: true }) }, S.cap.both !== false ? "Set both sites to at capacity now" : "Set to at capacity now"),
+      el("h3", null, "Schedule (optional)"),
+      el("label", null, el("span", { class: "muted", style: "display:block" }, "Starts"), sIn),
+      el("label", null, el("span", { class: "muted", style: "display:block" }, "Ends (leave empty to stay at capacity until you open it)"), eIn),
+      el("label", null, el("span", { class: "muted", style: "display:block" }, "Expected reopening date shown to visitors (optional)"), dIn),
+      el("button", { class: "btn", onclick: () => {
+        const sv = sIn.value, ev = eIn.value;
+        if (ev && !sv) { S.cap.msg = "Add a start time or clear the end time."; render(); return; }
+        if (sv && ev && new Date(ev) <= new Date(sv)) { S.cap.msg = "The end must be after the start."; render(); return; }
+        capSave(target(), { start_at: sv ? new Date(sv).toISOString() : null, end_at: ev ? new Date(ev).toISOString() : null, reopen_date: dIn.value || null });
+      } }, S.cap.both !== false ? "Save schedule and date for both sites" : "Save schedule and date"));
+  });
+  return shell(el("h1", null, "Site availability"),
+    el("div", { class: "note" }, "Turn \"At capacity\" mode on or off for each site on its own. Times use this device's clock (Montreal). The site switches by itself at the scheduled times."),
+    el("label", { style: "display:flex;gap:10px;align-items:center;margin:8px 0" },
+      el("input", { type: "checkbox", checked: S.cap.both !== false, onchange: e => { S.cap.both = e.target.checked; render(); } }),
+      el("span", null, "Same schedule for both sites (Seniors and Business). Untick to set each site on its own. \"Open for requests now\" always acts on one site.")),
+    S.cap.msg ? el("div", { class: "note", role: "status" }, S.cap.msg) : null,
+    S.cap.status === "loading" ? el("p", { class: "muted" }, "Loading...") : null,
+    S.cap.status === "error" ? el("button", { class: "btn", onclick: () => { S.cap.status = "idle"; capLoad(); } }, "Try again") : null,
+    S.cap.rows ? cards : null,
+    el("button", { class: "btn", onclick: () => { S.screen = "wait"; render(); window.scrollTo(0, 0); } }, "Open the waitlist"),
+    el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
+}
+/* "New since you last looked" cues on the home screen. Each section is marked seen when you open it. */
+const seenGet = k => { try { return Number(localStorage.getItem("awr_seen_" + k)) || 0; } catch (e) { return 0; } };
+const seenSet = (k, v) => { try { if (v > seenGet(k)) localStorage.setItem("awr_seen_" + k, String(v)); } catch (e) {} };
+const unseenLeads = () => { try { const a = JSON.parse(localStorage.getItem("awr_unseen_leads") || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+const unseenLeadsSet = a => { try { localStorage.setItem("awr_unseen_leads", JSON.stringify(a.slice(-200))); } catch (e) {} };
+const ts = x => { const n = Date.parse(x && x.created_at); return isNaN(n) ? 0 : n; };
+function newCounts() {
+  const n = (rows, k) => (rows || []).filter(x => x.status === "new" && ts(x) > seenGet(k)).length;
+  const ids = new Set(unseenLeads());
+  return { wait: 0, inq: 0, leads: Store.all().filter(x => ids.has(x.id) && x.lead && !x.lead.archived).length };
+}
+function markSeenNow() {
+  if (S.screen === "wait" && S.cap.wl) seenSet("wait", Math.max(0, ...S.cap.wl.map(ts)));
+  if (S.screen === "inq" && S.cap.inq) seenSet("inq", Math.max(0, ...S.cap.inq.map(ts)));
+  if (S.screen === "leads" && unseenLeads().length) unseenLeadsSet([]);
+}
+/* One "Inbox & leads" place: Inquiries, Waitlist and Leads as tabs. */
+function openInbox(tab) {
+  if (tab === "inq") { S.cap.inqStatus = "idle"; S.cap.inqMsg = ""; S.screen = "inq"; render(); window.scrollTo(0, 0); inqLoad(); }
+  else if (tab === "wait") { S.cap.wlStatus = "idle"; S.cap.wlMsg = ""; S.screen = "wait"; render(); window.scrollTo(0, 0); wlLoad(); }
+  else { S.screen = "leads"; S.leadMsg = ""; render(); window.scrollTo(0, 0); S.cap.inqStatus = "idle"; S.cap.wlStatus = "idle"; inqLoad(); wlLoad(); }
+}
+/* Inquiries and Waitlist were folded into Leads (2026-11-12): rows from both tables become leads by themselves. */
+function inboxTabs() { return null; }
+const newPill = n => n ? el("span", { style: "display:inline-block;margin-left:8px;padding:2px 10px;border-radius:999px;background:#B42318;color:#fff;font-weight:700;font-size:13px;vertical-align:middle" }, n + " NEW") : null;
+const newStyle = n => n ? "border-left:10px solid #B42318;background:#FEF3F2;font-weight:700" : "";
+async function wlLoad() {
+  if (S.auth.status !== "in" || S.cap.wlStatus === "loading") return; S.cap.wlStatus = "loading";
+  const r = await sbReq("GET", "waitlist_requests?select=*&order=created_at.desc&limit=300");
+  if (r.ok && Array.isArray(r.json)) { S.cap.wl = r.json; S.cap.wlStatus = "ok"; S.cap.wlMsg = ""; } else { S.cap.wlStatus = "error"; S.cap.wlMsg = capErr(r); }
+  if (["wait", "home", "feas"].includes(S.screen)) render();
+  if (S.cap.wlStatus === "ok") wlAutoLeads();
+}
+async function wlSet(id, status) {
+  const r = await sbReq("PATCH", "waitlist_requests?id=eq." + encodeURIComponent(id), { status }, "return=minimal");
+  if (r.ok) { const x = (S.cap.wl || []).find(y => y.id === id); if (x) x.status = status; } else S.cap.wlMsg = "Not saved. " + capErr(r);
+  render();
+}
+/* After the follow-up is sent: mark the shown waitlist rows contacted and move their "On waitlist" leads to "Invited to call". */
+async function wlBulkContacted(rows) {
+  rows = rows.filter(x => x.status === "new");
+  if (!rows.length) { S.cap.wlMsg = "Nothing to mark: none of the entries shown are New."; render(); return; }
+  if (!confirm("Mark " + rows.length + " waitlist " + (rows.length === 1 ? "entry" : "entries") + " as contacted? Do this after your email agent has sent the follow-up.")) return;
+  let ok = 0, moved = 0;
+  for (const x of rows) { const r = await sbReq("PATCH", "waitlist_requests?id=eq." + encodeURIComponent(x.id), { status: "contacted" }, "return=minimal"); if (r.ok) { x.status = "contacted"; ok++; } }
+  const emails = rows.filter(x => x.status === "contacted").map(x => String(x.email || "").toLowerCase());
+  Store.all().forEach(raw => { const c = cleanSession(raw); if (!c.rec || !c.rec.lead || c.rec.lead.status !== "waiting") return; const ct = c.rec.lead.contact.toLowerCase(); if (emails.some(e => e && ct.includes(e))) { c.rec.lead.status = "contacted"; c.rec.updated = Date.now(); if (Store.upsert(c.rec)) { Cloud.push(c.rec); moved++; } } });
+  S.cap.wlMsg = ok + " marked contacted" + (ok < rows.length ? " (" + (rows.length - ok) + " failed, try again)" : "") + (moved ? ". " + moved + " lead" + (moved === 1 ? "" : "s") + " moved to Invited to call." : ".");
+  render();
+}
+async function wlDelete(x) {
+  if (!confirm("Delete this entry permanently? Use this only for test entries. For real people, use Archive.\n\n" + x.name + (x.organization ? " (" + x.organization + ")" : ""))) return;
+  const r = await sbReq("DELETE", "waitlist_requests?id=eq." + encodeURIComponent(x.id), null, "return=minimal");
+  if (r.ok) { S.cap.wl = (S.cap.wl || []).filter(y => y.id !== x.id); S.cap.wlMsg = "Entry deleted."; } else S.cap.wlMsg = "Not deleted. " + capErr(r);
+  render();
+}
+function wlToLead(x) {
+  const brand = x.site === "seniors" ? "seniors" : "business";
+  const rec = { id: newId(), brand, sel: [BASE[brand]], typeId: BASE[brand], lang: x.language === "fr" ? "fr" : "en", name: (x.organization || x.name).slice(0, 80), created: Date.now(), updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {}, feas: null,
+    lead: { status: "new", contact: [x.organization ? x.name : "", x.email, x.phone].filter(Boolean).join(" · ").slice(0, 120), follow: "", note: ("From the waitlist" + (x.services && x.services.length ? ". Interested in: " + x.services.join(", ") : "") + ".").slice(0, 500) } };
+  if (Store.upsert(rec)) { Cloud.push(rec); S.cap.wlMsg = "Lead created for " + rec.name + ". Find it under Leads."; wlSet(x.id, "contacted"); } else { S.cap.wlMsg = "Could not save the lead on this device."; render(); }
+}
+/* Search + "date captured" filter for the Leads, Inquiries and Waitlist lists. Cards are built once; typing only shows or hides them,
+   so the keyboard stays open. Returns {bar, box}. match(item) is also kept in S.sfMatch[key] (used by "Copy these emails"). */
+function searchable(key, list, cards, textOf, tsOf, siteOf, noun) {
+  const f = S.sf || (S.sf = {}), st = f[key] || (f[key] = { q: "", range: "all", from: "", to: "", sort: "default", site: "all" });
+  const day = 86400000, d0 = new Date(); d0.setHours(0, 0, 0, 0); const s0 = d0.getTime();
+  const span = () => st.range === "today" ? [s0, Infinity] : st.range === "7" ? [s0 - 6 * day, Infinity] : st.range === "30" ? [s0 - 29 * day, Infinity]
+    : st.range === "custom" ? [st.from ? new Date(st.from + "T00:00:00").getTime() : 0, st.to ? new Date(st.to + "T23:59:59.999").getTime() : Infinity] : [0, Infinity];
+  const match = x => { const [a, b] = span(), t = tsOf(x) || 0, q = st.q.trim().toLowerCase(); return (!q || String(textOf(x) || "").toLowerCase().includes(q)) && (st.site === "all" || siteOf(x) === st.site) && (st.range === "all" || (t >= a && t <= b)); };
+  (S.sfMatch || (S.sfMatch = {}))[key] = match;
+  const none = el("p", { class: "muted", style: "display:none" }, "No matches. Clear the search or widen the dates."), count = el("p", { style: "margin:4px 0 10px;font-size:19px;font-weight:700;color:var(--navy)", role: "status" });
+  const wrap = el("div"), order = list.map((x, i) => i);
+  const place = () => { const idx = order.slice(); if (st.sort !== "default") idx.sort((a, b) => (st.sort === "new" ? 1 : -1) * ((tsOf(list[b]) || 0) - (tsOf(list[a]) || 0)) || a - b);
+    idx.forEach(i => wrap.append(cards[i])); wrap.append(none); };
+  const apply = () => { let n = 0; list.forEach((x, i) => { const ok = match(x); cards[i].style.display = ok ? "" : "none"; if (ok) n++; });
+    none.style.display = list.length && !n ? "" : "none"; place(); count.textContent = n + " " + (n === 1 ? noun[0] : noun[1]) + (n === list.length ? "" : " (of " + list.length + " in this view)"); };
+  const q = el("input", { type: "search", placeholder: "Search name, email, phone, notes", "aria-label": "Search", value: st.q, style: "margin-bottom:8px", oninput: e => { st.q = e.target.value; apply(); } });
+  const seg = el("div", { class: "seg dark", role: "group", "aria-label": "Date captured", style: "margin:0 0 8px;flex-wrap:wrap" },
+    [["all", "Any date"], ["today", "Today"], ["7", "7 days"], ["30", "30 days"], ["custom", "Custom"]].map(([k, n]) => el("button", { "aria-pressed": String(st.range === k), onclick: () => { st.range = k; render(); } }, n)));
+  const cnt = k => k === "all" ? list.length : list.filter(x => siteOf(x) === k).length;
+  const siteSeg = el("div", { class: "seg dark", role: "group", "aria-label": "Filter by business", style: "margin:0 0 8px;flex-wrap:wrap" },
+    [["all", "Both"], ["seniors", "Seniors"], ["business", "Business"]].map(([k, n]) => el("button", { "aria-pressed": String(st.site === k), onclick: () => { st.site = k; render(); } }, n + " (" + cnt(k) + ")")));
+  const sortSeg = el("div", { class: "seg dark", role: "group", "aria-label": "Sort by date captured", style: "margin:0 0 8px;flex-wrap:wrap" },
+    [["default", "Default order"], ["new", "Newest first"], ["old", "Oldest first"]].map(([k, n]) => el("button", { "aria-pressed": String(st.sort === k), onclick: () => { st.sort = k; render(); } }, n)));
+  const custom = st.range === "custom" ? el("div", { class: "row2", style: "margin-bottom:8px" },
+    el("label", null, el("span", { class: "muted", style: "display:block" }, "From"), el("input", { type: "date", value: st.from, "aria-label": "Captured from", onchange: e => { st.from = e.target.value; apply(); } })),
+    el("label", null, el("span", { class: "muted", style: "display:block" }, "To"), el("input", { type: "date", value: st.to, "aria-label": "Captured to", onchange: e => { st.to = e.target.value; apply(); } }))) : null;
+  apply();
+  return { bar: list.length ? [q, siteSeg, el("p", { class: "muted", style: "margin:0 0 4px;font-size:13px" }, "Date captured"), seg, custom, el("p", { class: "muted", style: "margin:0 0 4px;font-size:13px" }, "Sort by date captured"), sortSeg, count] : null, box: wrap };
+}

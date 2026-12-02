@@ -1,0 +1,269 @@
+[index.html lines 489-756; generated piece, edit index.html itself]
+const visibleQs = (brand, sel) => OUTPUT_TYPES[BASE[brand]].questions.filter(q => !q.when || sel.some(id => q.when.includes(OUTPUT_TYPES[id].art)));
+/* ---- Free AI tool recommender (edit TOOLS when free plans change; last reviewed November 2026) ---- */
+const TOOLS = {
+  claude:  { name: "Claude", url: "https://claude.ai", strong: "natural, personal-sounding writing and careful instruction-following", limit: "its free plan works in sessions that reset about every 5 hours, so a very long reply could stop part-way" },
+  chatgpt: { name: "ChatGPT", url: "https://chatgpt.com", strong: "unlimited everyday text chats on the free plan and a broad, dependable toolbox", limit: "the writing can sound a little more generic than Claude's" },
+  gemini:  { name: "Gemini", url: "https://gemini.google.com", strong: "a generous free allowance and a very large memory for long prompts", limit: "the free version can be less polished at tone and writing style" },
+  mistral: { name: "Le Chat (Mistral)", url: "https://chat.mistral.ai", strong: "strong French, often rated more natural and less anglicized than American tools", limit: "less proven at returning strict JSON, so check the reply carefully" }
+};
+function recommendTools(type, answers, lang) {
+  const m = parseInt(answers.lesson, 10) || 0, art = type.art;
+  const long = (art === "handout" && answers.hlen === "long") || ((art === "deck" || art === "workbook") && m >= 120);
+  let p, b, why;
+  if (art === "survey") { p = "chatgpt"; b = "gemini"; why = "This is a short, simple output, so any of the big free tools does it well. ChatGPT is the easy default because its everyday text chats are unlimited."; }
+  else if (long) { p = "chatgpt"; b = "claude"; why = "This is a very long output. ChatGPT's free everyday chats are unlimited, so it is least likely to stop part-way. Claude writes the most naturally but may hit its free allowance on something this big."; }
+  else if (art === "handout") { p = "claude"; b = "chatgpt"; why = "A personalised handout depends on warm, natural writing and tone that fits the audience, which is Claude's strength."; }
+  else if (art === "deck") { p = "claude"; b = "chatgpt"; why = "Good slides need tight, well-ordered wording and strict structure. Claude follows detailed formatting instructions closely."; }
+  else { p = "claude"; b = "chatgpt"; why = "A workbook needs clear, simple instructions and well-structured exercises. Claude follows detailed formatting instructions closely."; }
+  const alt = lang === "fr" ? "mistral" : null;
+  return { primary: TOOLS[p], backup: TOOLS[b], alt: alt && TOOLS[alt], why, long };
+}
+function toolCard(type) {
+  const r = recommendTools(type, S.answers, S.lang);
+  const link = (tool, cls) => el("a", { class: "btn " + cls, href: tool.url, target: "_blank", rel: "noopener", style: "text-decoration:none" }, t("openTool") + " " + tool.name);
+  return el("div", { class: "card" },
+    el("span", { class: "pill" }, t("bestTool")),
+    el("h2", { style: "margin:8px 0 4px" }, r.primary.name),
+    el("p", { class: "muted", style: "margin:0 0 8px" }, r.why),
+    link(r.primary, "primary"),
+    el("details", null, el("summary", null, t("otherTools")),
+      el("p", { class: "muted" }, el("b", null, r.backup.name + ": "), "good backup for " + r.backup.strong + ". Note: " + r.backup.limit + "."),
+      link(r.backup, ""),
+      r.alt ? el("p", { class: "muted" }, el("b", null, r.alt.name + ": "), "for French, try it too, known for " + r.alt.strong + ". Note: " + r.alt.limit + ".") : null,
+      r.alt ? link(r.alt, "") : null,
+      el("p", { class: "muted" }, t("toolTip"))));
+}
+/* ---- Voice and structure guardrails per audience (learned from aiwithrobert.com and biz.aiwithrobert.com) ---- */
+const VOICE = {
+  seniors: {
+    tone: [
+      "Voice: patient, warm and personal, like a trusted local tutor sitting beside the learner. Speak directly to 'you'. Encouraging, never talking down: AI is a helpful tool for staying connected and independent, not something to fear.",
+      "Plain language only. Short sentences (about 15 words or fewer). Roughly a grade 6 to 8 reading level. No jargon, no acronyms and no tech slang; if a technical word is unavoidable, explain it in everyday words the first time it appears.",
+      "Reassure often: no question is too simple, go at your own pace, practice makes it easier. No pressure, no hype, no urgency, no fear tactics.",
+      "Be concrete and practical: tie every idea to a real everyday task such as emails to family, video calls, appointments, travel planning, shopping or staying safe from scams. Never assume family, health or personal details that are not in the intake.",
+      "Safety is part of the teaching: repeat the key rules in a calm tone (never share passwords, bank or health card numbers with an AI; double-check important answers; be wary of urgent messages asking for money or codes).",
+      "Always name where to look or tap for the device given in the intake (for example 'the microphone button on your keyboard'), and never use another device's wording."
+    ],
+    structure: {
+      handout: "Open with a warm 2-3 sentence welcome. One idea per block. Numbered steps with exactly one action per step. Prompts are short and copy-ready with simple [placeholders]. Close with a short encouraging note and gentle things to try at their own pace; mention that follow-up help is available.",
+      workbook: "Large-print friendly: short blocks, lots of space to write, one task at a time. Instructions are a single sentence. Practice prompts are simple and safe to try with the facilitator beside them.",
+      deck: "One simple idea per slide with 3 to 4 short bullets in everyday words. Start with what we will do today and end with a calm recap. Put the facilitator's explanations in the notes, not on the slide.",
+      survey: "Very short, friendly questions in plain words. Scales are 1 to 5 with clear labels. Offer choices rather than making people write long answers, and keep open questions to one or two."
+    }
+  },
+  business: {
+    tone: [
+      "Voice: plain, practical and concrete; friendly and professional, never salesy. Address the reader as 'you'. Short, direct sentences; fragments and parallel lists are fine. No hype, buzzwords, agency-speak or promises of guaranteed results.",
+      "Frame value as hours saved, manual work removed and processes that run better. Do not invent numbers: use figures only if the intake gives them, otherwise describe the benefit qualitatively.",
+      "Start from the client's existing tools and the tasks that cost them the most time. Prefer simple, repeatable, documented workflows over new tools or complexity ('no enterprise platform, no custom software'). Suggest agents or advanced automation only when the payoff clearly justifies the complexity.",
+      "Keep a human in the loop: wherever AI output affects a client, a number or a decision, include a clear 'review before you send' or approval step.",
+      "Treat privacy as a priority: tell the reader what not to paste into an AI tool (client names, personal, health or financial details) and refer to Quebec's Law 25 only as practical guidance, never as legal advice.",
+      "Be transparent about trade-offs and about what depends on the client's plan, tools and connections. Never state prices or costs that are not in the intake."
+    ],
+    structure: {
+      handout: "Lead with the outcome. Short, benefit-oriented headings (for example 'Turn meeting notes into follow-ups in minutes'). For each key task: the situation, a documented ready-to-paste prompt (what to paste, what to check) and a reusable workflow with steps. End with clear, low-pressure next steps.",
+      workbook: "Work from the client's real tasks: fill-in blocks capture their current process, the time it takes and the outcome they want. Exercises are guided, one task at a time, and produce something they can reuse on Monday morning.",
+      deck: "Lead each section with the outcome in a short benefit-led headline. 3 to 5 tight bullets per slide. Show the problem, then the repeatable workflow, then the live demo prompt. Close with next steps. Put the speaking points in the notes.",
+      survey: "Short and professional. Ask about value, clarity and confidence to apply it, which of THEIR tasks or workflows they want help with next, and the preferred follow-up format. Keep it low-pressure, never a sales pitch."
+    }
+  }
+};
+function voiceLines(type) {
+  const v = VOICE[type.sessionType];
+  if (!v) return [];
+  return ["", "VOICE AND STRUCTURE GUARDRAILS (follow strictly so the result fits this audience)", ...v.tone.map(x => "- " + x), "- Structure for this material: " + v.structure[type.art]];
+}
+/* ---- Artifacts: one shared intake per brand, one deliverable type per artifact ---- */
+const BASE = { seniors: "seniors_handout", business: "business_pack" };
+const ARTIFACT_ORDER = ["handout", "workbook", "deck", "survey"];
+const artId = (brand, a) => a === "handout" ? BASE[brand] : brand + "_" + a;
+const HANDOUT_BLOCKS = ["section", "steps", "comparison_table", "practice_prompt", "workflow", "tip", "cheat_sheet", "next_steps", "disclaimer"];
+const ARTIFACTS = {
+  workbook: {
+    label: { en: "In-session workbook", fr: "Cahier de séance" },
+    desc: { en: "Fill-in pages to follow along during the session", fr: "Pages à remplir pour suivre la séance en direct" },
+    allowed: ["section", "steps", "practice_prompt", "fill_in", "write_box", "tip", "cheat_sheet", "next_steps", "disclaimer"],
+    required: ["section", "fill_in", "practice_prompt"],
+    title: { seniors: "Your AI Workbook: Follow Along Today", business: "Your AI Session Workbook: Client Follow-Ups" },
+    rules: {
+      seniors: [
+        "Write for adults who are new to AI. Warm, patient, plain language. Short sentences. No jargon. Keep every text short so it is easy to read in large print.",
+        "This is an IN-SESSION follow-along workbook: the participant fills it in by hand with the facilitator during the live session. It is not a take-home summary.",
+        "Match the comfort level and the device given in the intake (mention device-specific tips only for that device).",
+        "Aim for: a short 'section' welcoming them and saying what we will do today; 2-4 'steps' blocks guiding live exercises, one action per step; several 'fill_in' blocks with 3-6 short prompts each that the person completes by hand (for example 'The one thing I want AI to help me with is ____'); 2-3 'practice_prompt' blocks to try live, using [placeholders] in square brackets; 1-2 'write_box' blocks for notes and reflection; one 'tip' with style 'safety' (never share passwords, bank details or health numbers with an AI); a closing 'next_steps' block with things to try this week."
+      ],
+      business: [
+        "Write for owners and teams of small businesses and professional practices. Professional, practical, concise. Organize everything around the client's own tasks.",
+        "This is an IN-SESSION follow-along workbook completed with the facilitator during a live working session. It is not a take-home summary.",
+        "Use ONLY the business type, team size, tasks, experience and tools given in the intake. Do not invent clients, results, prices or tools they did not mention.",
+        "Aim for: a short 'section' stating the session objective; 'fill_in' blocks where the team writes down their real tasks, current process and desired outcome; 'steps' blocks for guided exercises on their key tasks; 3-5 'practice_prompt' blocks to try live on THEIR tasks, with [placeholders] in square brackets; 'write_box' blocks for decisions and action owners; a closing 'next_steps' block."
+      ]
+    }
+  },
+  deck: {
+    label: { en: "Slide deck", fr: "Présentation" },
+    desc: { en: "Full-screen slides to present on a big screen", fr: "Diapositives plein écran à présenter sur grand écran" },
+    allowed: ["slide", "section", "steps", "comparison_table", "practice_prompt", "workflow", "tip", "cheat_sheet", "next_steps", "disclaimer"],
+    required: ["slide", "practice_prompt"],
+    title: { seniors: "Getting Started with AI", business: "AI for Your Business: Session Presentation" },
+    rules: {
+      seniors: [
+        "This is a SLIDE DECK the facilitator presents on a large screen during the live session. Each block becomes one or more slides. Plain language, no jargon, one big simple idea per slide.",
+        "Keep slides sparse: a 'slide' block has a short heading (max 8 words) and 3-5 'points', each max 12 words. Put what the speaker says aloud in 'notes' (1-3 sentences).",
+        "Match the comfort level and the device given in the intake (mention device-specific tips only for that device).",
+        "Structure: an opening 'slide' on what we will do today; one or more 'slide', 'section' or 'steps' blocks per requested topic; 'practice_prompt' blocks for live demonstrations, with [placeholders]; one 'tip' with style 'safety'; a closing 'cheat_sheet' or 'next_steps'."
+      ],
+      business: [
+        "This is a SLIDE DECK the facilitator presents on a large screen during the live session. Each block becomes one or more slides. Professional, confident, organized around the client's own tasks.",
+        "Keep slides sparse: a 'slide' block has a short heading (max 8 words) and 3-5 'points', each max 12 words. Put what the speaker says aloud in 'notes' (1-3 sentences).",
+        "Use ONLY the business type, team size, tasks, experience and tools given in the intake. Do not invent clients, results, prices or tools they did not mention.",
+        "Structure: an opening 'slide' on the session objective; blocks per key task ('slide', 'workflow', 'steps'); 'practice_prompt' blocks for live demonstrations on THEIR tasks, with [placeholders]; a 'tip' on data safety; a closing 'next_steps'."
+      ]
+    }
+  },
+  survey: {
+    label: { en: "Feedback and interest survey", fr: "Sondage de rétroaction et d'intérêt" },
+    desc: { en: "Short survey on how it went and what they want next", fr: "Court sondage sur la séance et les suites souhaitées" },
+    allowed: ["section", "survey_question", "disclaimer"],
+    required: ["survey_question"],
+    title: { seniors: "Tell Us What You Thought", business: "Session Feedback and Next Steps" },
+    rules: {
+      seniors: [
+        "This is a short FEEDBACK AND INTEREST SURVEY given to participants after the session. Warm, plain language, short questions.",
+        "Use one 'section' as a 1-2 sentence introduction, then 6-10 'survey_question' blocks, then optionally a 'disclaimer' saying answers are only used to improve future sessions.",
+        "Mix the kinds: 'scale' (1 to 5; options = [lowest label, highest label]) for how it went, how clear it was and how confident they now feel; 'choice' (pick one) and 'multi' (pick any) with options for which topics they want next (base them on the intake topics) and the preferred format; 'text' for open comments.",
+        "Never ask for names, contact details or any personal information."
+      ],
+      business: [
+        "This is a short FEEDBACK AND INTEREST SURVEY given to participants after the session. Professional, concise questions.",
+        "Use one 'section' as a 1-2 sentence introduction, then 6-10 'survey_question' blocks, then optionally a 'disclaimer' saying answers are only used to improve future sessions.",
+        "Mix the kinds: 'scale' (1 to 5; options = [lowest label, highest label]) for value, clarity and confidence to apply it; 'choice' (pick one) and 'multi' (pick any) with options for which of THEIR tasks or workflows they want help with next and the preferred follow-up format (for example a team workshop or a working session); 'text' for open comments. Do not invent services or prices.",
+        "Never ask for names, contact details or any personal information."
+      ]
+    }
+  }
+};
+Object.keys(BASE).forEach(br => {
+  const base = OUTPUT_TYPES[BASE[br]];
+  base.art = "handout"; base.allowed = HANDOUT_BLOCKS; base.questions.splice(base.questions.length - 1, 0, VENUE_Q, ...SIZE_QS, TRANSCRIPT_Q);
+  for (const [a, def] of Object.entries(ARTIFACTS)) {
+    const id = artId(br, a);
+    OUTPUT_TYPES[id] = { id, enabled: true, sessionType: br, outputType: a, art: a, label: def.label, desc: def.desc, requiredBlocks: def.required, allowed: def.allowed, questions: base.questions, audienceRules: def.rules[br], exampleTitle: def.title[br] };
+  }
+});
+
+/* Client documents built locally from a saved Feasibility check (no AI step). Business only. */
+const LOCAL_DOCS = {
+  assessment: { label: { en: "Feasibility assessment", fr: "\u00C9valuation de faisabilit\u00E9" }, desc: { en: "What the client's plan can and cannot do", fr: "Ce que le forfait du client peut et ne peut pas faire" } },
+  workflow_doc: { label: { en: "Workflow document", fr: "Document de flux de travail" }, desc: { en: "One workflow per need, ready to tailor", fr: "Un flux de travail par besoin, pr\u00EAt \u00E0 adapter" } },
+  proposal: { label: { en: "Proposal", fr: "Proposition" }, desc: { en: "Scope, investment and next steps", fr: "Port\u00E9e, investissement et prochaines \u00E9tapes" } }
+};
+for (const [a, def] of Object.entries(LOCAL_DOCS)) {
+  const id = "business_" + a;
+  OUTPUT_TYPES[id] = { id, enabled: true, local: true, sessionType: "business", outputType: a, art: a, label: def.label, desc: def.desc, requiredBlocks: ["section"], allowed: ["section", "steps", "comparison_table", "workflow", "tip", "next_steps", "disclaimer"], questions: [] };
+}
+
+/* ==========================================================================
+   UI strings (interface language, EN / FR Quebec)
+   ========================================================================== */
+const UI = {
+  en: {
+    appTitle: "AI with Robert Toolkit",
+    homeTitle: "Client session toolkit",
+    homeSub: "Intake, prompt, deliverable - all on this device.",
+    startNew: "Start a new session",
+    bestTool: "Best free tool for this", openTool: "Open", otherTools: "Backup options", toolTip: "Free plans change often. Paste the same prompt into any of these in a new chat. If one stops at a limit, switch to another and paste the prompt again.",
+    pickBrand: "Which brand is this session for?", pickArts: "What do you want to build? Pick one or more.", pickNone: "Pick at least one.",
+    hubTitle: "Your session materials", hubSub: "One shared intake, one prompt per item. Do them in any order.", hubTodo: "Not started", hubDone: "Ready",
+    hubPrompt: "Get the prompt", hubOpen: "Open, edit and export", hubPromptAgain: "See the prompt again", hubBack: "Back to my materials", hubEditAns: "Edit the shared answers", hubHome: "Back to home", toHub: "Continue",
+    presentBtn: "Present on screen", presentTip: "Opens full screen. Tap the right or left side, swipe, or use the arrow keys to move. Press N for speaker notes and F for full screen.", thanks: "Thank you", sessItems: "items",
+    e_notallowed: "is not allowed in this kind of material:", e_opts: "needs at least 2 options for this kind of question.",
+    outputType: "Output type",
+    sessionLang: "Session language (the deliverable's language)",
+    start: "Start intake",
+    resume: "Resume a saved session",
+    importBackup: "Import a backup file",
+    soon: "(coming in a later stage)",
+    standing: "Sessions are saved on this device and copied to your private cloud account (only you and an app admin can read them). Backups and exports contain whatever you typed, so handle them as confidential.",
+    privacy: "Do not enter client-identifying or sensitive details. Anything typed here may be pasted into an external AI.",
+    question: "Question", of: "of", next: "Next", back: "Back", seePrompt: "Build the prompt", required: "Required",
+    promptTitle: "Your prompt",
+    how1: "Tap Copy.", how2: "Paste it into a free AI tool of your choice.", how3: "Copy the AI's reply (it should be only JSON) and bring it back here.",
+    copy: "Copy prompt", copied: "Copied!", copyFail: "Copy blocked - press and hold the text above, choose Select All, then Copy.",
+    formatTitle: "Expected JSON format", formatBody: "The prompt already tells the AI to reply with only this shape. Block types, in any order and number:",
+    editAnswers: "Edit my answers", startOver: "Start over", confirmOver: "Discard this session and start over?",
+    pasteReply: "Paste the AI's reply",
+    langLabel: "Language",
+    exportTitle: "Export", shareFile: "Share", downloadFile: "Download file (fallback link)", openPage: "Open printable page", copyText: "Copy handout text",
+    pdfBtn: "Print", pdfDl: "Download PDF (no page stamps)", pdfBusy: "Building PDF", popupBlocked: "The page was blocked from opening. Allow pop-ups for this site, then tap Print again.", pdfReady: "PDF ready.", pdfShare: "Share / save PDF", pdfOpen: "Open PDF", pdfFail: "Could not build the PDF. Check your connection (the PDF tool loads from the internet the first time) and try again.", pdfShareFail: "Sharing is not available here. Use Open PDF, then the Share button.", pdfInfoLabel: "How to save as PDF", pdfTitle: "How to save a PDF on iPhone",
+    pdfSteps: ["Tap Save as PDF. The document opens on its own page.", "Tap the Share button in Safari (the square with an arrow).", "Scroll the share sheet and tap Print.", "On the Print screen, spread two fingers on the small page preview to enlarge it. It turns into a PDF.", "Tap Share again (top right), then choose Save to Files, Mail, Messages or AirDrop."],
+    pdfTip: "To come back to the toolkit, close that page or tap Back.",
+    shared: "Shared.", textCopied: "Handout text copied.", shareFail: "Sharing is not available here - use the download link.",
+    loginTitle: "Sign in", loginSub: "Use the same account as your other AI with Robert apps.",
+    email: "Email", password: "Password", signIn: "Sign in", signingIn: "Signing in...", signOut: "Sign out", signedInAs: "Signed in as",
+    a_wrong: "Wrong email or password.", a_noaccess: "This account does not have access to the toolkit. Ask for access on the access page.",
+    a_offline: "No internet connection. This tool needs to be online to open.", checking: "Checking access...", a_revoked: "Your session ended. Please sign in again.",
+    a_error: "Could not reach the sign-in service. Try again.",
+    sessionsTitle: "Saved sessions", noSessions: "Nothing saved yet. Your work saves automatically, and the Save button on each material saves it to your library.", open: "Open", exportOne: "Export", deleteOne: "Delete",
+    confirmDelete1: "Delete this saved session from this device and your cloud account? This cannot be undone.", exportAll: "Export backup of all sessions", deleteAll: "Delete all saved sessions",
+    confirmDeleteAll: "Delete ALL saved sessions on this device AND in your cloud account? Export a backup first if you need one. This cannot be undone.", deletedAll: "All saved sessions were deleted.",
+    importedN: "Imported: %s. Skipped (already have a newer copy): %s.", downloaded: "File downloaded.", saveErr: "Could not save to this device (storage full or blocked). Export a backup now.",
+    localNote: "Saved on this device and in your private cloud account. Use Reuse inputs to start a new session from an earlier one. Backups and exports contain whatever you typed - handle them as confidential.",
+    b_obj: "is not an object.", b_format: "This is not a toolkit backup file (expected the backup format this app exports).", b_big: "That file is too large to be a backup.",
+    b_many: "Too many sessions in the file (limit %s).", b_sess: "session %s is invalid:", back2: "Back", sessionLabel: "Session",
+    importTitle: "Paste the AI's reply", importSub: "Paste the JSON below, or import a .json file. Your intake answers are kept either way.",
+    pastePh: "Paste the AI's JSON reply here", validate: "Check and continue", importFile: "Import a JSON file", backPrompt: "Back to the prompt",
+    problems: "Please fix this and paste again:", moreErrs: "more problems not shown",
+    tabEdit: "Edit", tabPreview: "Preview", title: "Title", intro: "Intro", up: "Up", down: "Down", remove: "Remove", addRow: "Add row", removeRow: "Remove row",
+    confirmRemove: "Remove this block?", newImport: "Import a different reply", exportSoon: "Export comes in the next stage.",
+    editHint: "Edits are plain text only. One item per line in lists.",
+    e_smart: "The text was damaged by the chat app: curly quotes or stray backslashes. Ask the AI to \"send the same JSON again inside one code block\", then use that code block's Copy button.",
+    e_empty: "Nothing to check - the box is empty.", e_big: "That is too large to be an AI reply (limit about 300 KB).",
+    e_fence: "The reply is wrapped in code fences (```). Delete the ``` lines and paste again.",
+    e_extra: "The reply has extra text before the JSON. It should start with { - it starts with:",
+    e_parse: "This is not valid JSON:", e_notobj: "The top level must be one JSON object { ... }, not a list or a single value.",
+    e_ver: 'schema_version must be the number 1.', e_st: 'session_type must be exactly "%s".', e_ot: 'output_type must be exactly "%s".',
+    e_lang: 'language must be exactly "%s" (the session language you chose).', e_langbad: 'language must be "en" or "fr".',
+    e_title: "title must be non-empty text.", e_introf: "intro must be non-empty text.", e_blocks: "blocks must be a list with at least one block.",
+    e_blocksmax: "Too many blocks (limit %s).", e_bobj: "is not an object.", e_btype: "has an unknown or missing type:", e_text: "must be non-empty text.",
+    e_opttext: "must be text if present.", e_list: "must be a non-empty list of non-empty text items.", e_matrix: "must be a non-empty list of rows, each a list of text cells.",
+    e_cols: "row %s must have exactly %s cells (one per column).", e_enum: "must be one of:", e_long: "is too long.", e_need: 'The reply must include at least one block of type "%s".'
+  },
+  fr: {
+    appTitle: "Boîte à outils AI with Robert",
+    homeTitle: "Boîte à outils de séance",
+    homeSub: "Collecte, requête, livrable - tout sur cet appareil.",
+    startNew: "Commencer une nouvelle séance",
+    pickBrand: "Pour quelle marque est cette séance?", pickArts: "Que voulez-vous créer? Choisissez-en un ou plusieurs.", pickNone: "Choisissez-en au moins un.",
+    hubTitle: "Le matériel de la séance", hubSub: "Un seul questionnaire, une requête par document. Dans l'ordre que vous voulez.", hubTodo: "Non commencé", hubDone: "Prêt",
+    hubPrompt: "Obtenir la requête", hubOpen: "Ouvrir, modifier et exporter", hubPromptAgain: "Revoir la requête", hubBack: "Retour au matériel", hubEditAns: "Modifier les réponses communes", hubHome: "Retour à l'accueil", toHub: "Continuer",
+    presentBtn: "Présenter à l'écran", presentTip: "S'ouvre en plein écran. Touchez la droite ou la gauche, balayez ou utilisez les flèches pour avancer. Touche N pour les notes, F pour le plein écran.", thanks: "Merci", sessItems: "documents",
+    e_notallowed: "n'est pas permis dans ce type de document :", e_opts: "doit avoir au moins 2 choix pour ce type de question.",
+    outputType: "Type de livrable",
+    sessionLang: "Langue de la séance (langue du livrable)",
+    start: "Démarrer la collecte",
+    resume: "Reprendre une séance enregistrée",
+    importBackup: "Importer un fichier de sauvegarde",
+    soon: "(dans une étape ultérieure)",
+    standing: "Les données de séance restent uniquement sur cet appareil, non chiffrées, dans le stockage de ce navigateur. iOS peut effacer les données d'une application web après une longue inutilisation : exportez une sauvegarde après les séances importantes. Les sauvegardes et exports contiennent tout ce que vous avez saisi; traitez-les comme confidentiels.",
+    privacy: "N'entrez aucun renseignement identifiant ou sensible sur le client. Tout ce qui est saisi ici peut être collé dans une IA externe.",
+    question: "Question", of: "sur", next: "Suivant", back: "Retour", seePrompt: "Créer la requête", required: "Obligatoire",
+    promptTitle: "Votre requête",
+    how1: "Touchez Copier.", how2: "Collez-la dans l'outil d'IA gratuit de votre choix.", how3: "Copiez la réponse de l'IA (uniquement du JSON) et rapportez-la ici.",
+    copy: "Copier la requête", copied: "Copié!", copyFail: "Copie bloquée : maintenez le doigt sur le texte ci-dessus, choisissez Tout sélectionner, puis Copier.",
+    formatTitle: "Format JSON attendu", formatBody: "La requête demande déjà à l'IA de répondre uniquement avec cette structure. Types de blocs, dans n'importe quel ordre et nombre :",
+    editAnswers: "Modifier mes réponses", startOver: "Recommencer", confirmOver: "Abandonner cette séance et recommencer?",
+    pasteReply: "Coller la réponse de l'IA",
+    langLabel: "Langue",
+    exportTitle: "Exporter", shareFile: "Partager", downloadFile: "Télécharger le fichier (lien de secours)", openPage: "Ouvrir la page imprimable", copyText: "Copier le texte du document",
+    pdfBtn: "Imprimer", pdfDl: "Télécharger le PDF (sans mentions)", pdfBusy: "Création du PDF", popupBlocked: "L'ouverture de la page a été bloquée. Autorisez les fenêtres contextuelles pour ce site, puis touchez Imprimer de nouveau.", pdfReady: "PDF prêt.", pdfShare: "Partager / enregistrer le PDF", pdfOpen: "Ouvrir le PDF", pdfFail: "Impossible de créer le PDF. Vérifiez la connexion (l'outil PDF se charge depuis Internet la première fois) et réessayez.", pdfShareFail: "Le partage n'est pas disponible ici. Utilisez Ouvrir le PDF, puis le bouton Partager.", pdfInfoLabel: "Comment enregistrer en PDF", pdfTitle: "Comment enregistrer un PDF sur iPhone",
+    pdfSteps: ["Touchez Enregistrer en PDF. Le document s'ouvre sur sa propre page.", "Touchez le bouton Partager de Safari (le carré avec une flèche).", "Faites défiler la feuille de partage et touchez Imprimer.", "Sur l'écran Imprimer, écartez deux doigts sur le petit aperçu de la page pour l'agrandir. Il devient un PDF.", "Touchez Partager de nouveau (en haut à droite), puis choisissez Enregistrer dans Fichiers, Mail, Messages ou AirDrop."],
+    pdfTip: "Pour revenir à la boîte à outils, fermez cette page ou touchez Retour.",
+    shared: "Partagé.", textCopied: "Texte du document copié.", shareFail: "Le partage n'est pas disponible ici : utilisez le lien de téléchargement.",
+    loginTitle: "Connexion", loginSub: "Utilisez le même compte que vos autres applications AI with Robert.",
+    email: "Courriel", password: "Mot de passe", signIn: "Se connecter", signingIn: "Connexion...", signOut: "Se déconnecter", signedInAs: "Connecté en tant que",
+    a_wrong: "Courriel ou mot de passe incorrect.", a_noaccess: "Ce compte n'a pas accès à la boîte à outils. Demandez l'accès sur la page d'accès.",
+    a_offline: "Aucune connexion Internet. Cet outil doit être en ligne pour s'ouvrir.", checking: "Vérification de l'accès...", a_revoked: "Votre session a pris fin. Veuillez vous reconnecter.",
+    a_error: "Impossible de joindre le service de connexion. Réessayez.",
+    sessionsTitle: "Séances enregistrées", noSessions: "Aucune séance enregistrée. Les séances s'enregistrent automatiquement sur cet appareil pendant que vous travaillez.", open: "Ouvrir", exportOne: "Exporter", deleteOne: "Supprimer",

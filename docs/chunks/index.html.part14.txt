@@ -1,0 +1,190 @@
+[index.html lines 2696-2884; generated piece, edit index.html itself]
+  return qrcode; })();
+const TALK_ST = [["idea", "Idea"], ["pitched", "Pitched"], ["confirmed", "Confirmed"], ["delivered", "Delivered"], ["followed", "Follow-up done"], ["declined", "Declined"]];
+const cleanTalk = d => {
+  d = d && typeof d === "object" ? d : {}; const s = (v, n) => isStr(v) ? v.trim().slice(0, n) : "", num = v => { const x = parseFloat(v); return Number.isFinite(x) && x >= 0 ? Math.min(x, 1e7) : 0; };
+  return { title: s(d.title, 100), org: s(d.org, 100), contact: s(d.contact, 160), date: dayOk(d.date), place: s(d.place, 120), size: Math.round(num(d.size)), fee: num(d.fee), site: d.site === "business" ? "business" : "seniors",
+    lang: d.lang === "fr" ? "fr" : "en", status: TALK_ST.some(x => x[0] === d.status) ? d.status : "idea", note: s(d.note, 1500), slug: isStr(d.slug) && /^[a-z0-9-]{1,32}$/.test(d.slug) ? d.slug : "" };
+};
+const talkSlug = (d, taken) => {
+  const ym = (d.date || todayStr()).slice(0, 7), w = (d.org || d.title || "talk").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 18).replace(/-+$/, "") || "talk";
+  let slug = ym + "-" + w, n = 2; while (taken.includes(slug)) slug = ym + "-" + w + "-" + n++; return slug;
+};
+/* The address on the QR: the right site and language, tagged utm_source=qr and utm_campaign=talk-<slug> so each talk shows up on its own. */
+const talkUrl = d => (d.site === "business" ? "https://biz.aiwithrobert.com/" : "https://seniors.aiwithrobert.com/") + (d.lang === "fr" ? "fr/" : "") + "?utm_source=qr&utm_campaign=talk-" + d.slug + (d.site === "business" ? "#feas-check" : "");
+function talkQr(url) { const q = QR(0, "M"); q.addData(url); q.make(); return q; }
+function talkPng(d, url) {
+  const q = talkQr(url), n = q.getModuleCount(), cell = Math.max(4, Math.floor(720 / n)), qs = cell * n, pad = 44, W = qs + pad * 2, H = W + 80, c = document.createElement("canvas");
+  c.width = W; c.height = H; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(pad + k * cell, pad + r * cell, cell, cell);
+  const cap = d.site === "business" ? (d.lang === "fr" ? "Vérification de faisabilité IA gratuite" : "Free AI feasibility check") : (d.lang === "fr" ? "AI with Robert pour aînés" : "AI with Robert for Seniors");
+  g.fillStyle = d.site === "business" ? "#11304c" : "#1f3050"; g.textAlign = "center"; let fs = 34; g.font = "bold " + fs + "px sans-serif"; while (g.measureText(cap).width > W - 40 && fs > 14) { fs -= 2; g.font = "bold " + fs + "px sans-serif"; }
+  g.fillText(cap, W / 2, qs + pad * 2 + 22); return c.toDataURL("image/png");
+}
+function talksState() { return S.talks || (S.talks = { status: "idle", rows: [], msg: "", edit: null, qr: {}, png: {} }); }
+async function talkLoad() {
+  const T = talksState(); if (S.auth.status !== "in" || T.status === "loading") return; T.status = "loading";
+  const r = await sbReq("GET", "toolkit_talks?select=id,data,updated_at&order=updated_at.desc&limit=300");
+  if (r.ok && Array.isArray(r.json)) { T.rows = r.json.map(x => ({ id: x.id, d: cleanTalk(x.data) })); T.status = "ok"; T.msg = ""; }
+  else { T.status = "error"; T.msg = r.status === 404 || (r.json && /does not exist|schema cache|PGRST20/i.test(JSON.stringify(r.json))) ? "Run migration/toolkit_talks.sql in Supabase first." : capErr(r); }
+  if (["talks", "home"].includes(S.screen)) render();
+}
+async function talkSave(id, d) {
+  const T = talksState(), clean = cleanTalk(d); if (!clean.title && !clean.org) { T.msg = "Give the talk a title or the organizer's name."; render(); return false; }
+  if (!clean.slug) clean.slug = talkSlug(clean, T.rows.filter(x => x.id !== id).map(x => x.d.slug));
+  const r = id ? await sbReq("PATCH", "toolkit_talks?id=eq." + encodeURIComponent(id), { data: clean, updated_at: new Date().toISOString() }, "return=representation")
+    : await sbReq("POST", "toolkit_talks", { data: clean }, "return=representation");
+  if (!(r.ok && Array.isArray(r.json) && r.json[0])) { T.msg = "Not saved. " + capErr(r); render(); return false; }
+  const row = { id: r.json[0].id, d: clean }, i = T.rows.findIndex(x => x.id === row.id); if (i >= 0) T.rows[i] = row; else T.rows.unshift(row);
+  T.msg = ""; T.edit = null; render(); return true;
+}
+async function talkDelete(row) {
+  const r = await sbReq("DELETE", "toolkit_talks?id=eq." + encodeURIComponent(row.id)), T = talksState();
+  if (r.ok) { T.rows = T.rows.filter(x => x.id !== row.id); T.msg = ""; } else T.msg = "Not deleted. " + capErr(r); render();
+}
+/* Website checks and contact messages that came in through this talk's QR code, and how far they got in the pipeline. */
+function talkResults(d) {
+  const src = "qr/talk-" + d.slug, rows = (S.cap.inq || []).filter(x => x.site === d.site && x.extra && String(x.extra.source || "").toLowerCase() === src), recs = Store.all();
+  let booked = 0, won = 0;
+  rows.forEach(x => { const id = (d.site === "business" && x.extra.kind === "feasibility" ? "wf-" : "iq-") + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60), r = recs.find(r => r.id === id), stt = r && r.lead ? r.lead.status : "";
+    if (["booked", "proposal", "won", "after"].includes(stt)) booked++; if (stt === "won" || stt === "after") won++; });
+  return { n: rows.length, booked, won };
+}
+const TALK_MAIL = {
+  thanks: { en: { subj: "Thank you for having me", body: "Hi {name},\n\nThank you for inviting me to speak{about}. It was a pleasure, and I enjoyed the questions. If anyone in your group has questions afterwards, they are welcome to contact me.\n\nIf you are planning future events, I would be glad to come back." },
+    fr: { subj: "Merci de m'avoir accueilli", body: "Bonjour {name},\n\nMerci de m'avoir invité à parler{about}. Ce fut un plaisir, et j'ai apprécié les questions. Si quelqu'un de votre groupe a des questions par la suite, il est le bienvenu pour me contacter.\n\nSi vous planifiez d'autres événements, je serais heureux de revenir." } },
+  testimonial: { en: { subj: "Could you share a few words about the talk?", body: "Hi {name},\n\nIf the talk was useful for your group, would you be willing to reply with two or three sentences I could share on my website? I will only use it with your written OK. Please also tell me whether I may use your name and organization, or keep it anonymous.\n\nThank you again." },
+    fr: { subj: "Pourriez-vous partager quelques mots sur la conférence?", body: "Bonjour {name},\n\nSi la conférence a été utile pour votre groupe, accepteriez-vous de répondre par deux ou trois phrases que je pourrais partager sur mon site? Je ne les utiliserai qu'avec votre accord écrit. Dites-moi aussi si je peux utiliser votre nom et votre organisation, ou les garder anonymes.\n\nMerci encore." } }
+};
+function talkMail(kind, d, row) {
+  const c = d.contact || "", email = (c.match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0], who = c.split("·")[0].trim(), person = /@/.test(who) || !who ? "" : who, m = TALK_MAIL[kind][d.lang === "fr" ? "fr" : "en"];
+  const about = d.title ? (d.lang === "fr" ? " sur « " + d.title + " »" : " on “" + d.title + "”") : "", sig = d.site === "business" ? (d.lang === "fr" ? "AI with Robert pour entreprises" : "AI with Robert for Business") : (d.lang === "fr" ? "AI with Robert pour aînés" : "AI with Robert for Seniors");
+  return "From: " + mailFrom(d.site) + "\nTo: " + email + "\nSubject: " + m.subj + "\n\n" + m.body.replace("{name}", firstName(person) || (d.lang === "fr" ? "" : "there")).replace("{about}", about).replace("Bonjour ,", "Bonjour,") + (kind === "testimonial" && d.site === "seniors" ? "\n\n" + (d.lang === "fr" ? "Si vous avez une minute, un court avis Google aide d'autres aînés à trouver une aide de confiance : " : "If you also have a minute, a short Google review helps other seniors find help they can trust: ") + REVIEW_URL : "") + "\n\nRobert Simon\n" + sig + "\n514-250-8491";
+}
+function talksScreen() {
+  const T = talksState(), today = todayStr(), say = m => { T.msg = m; render(); };
+  const fmt = n => "$" + Math.round(n).toLocaleString("en-CA");
+  const all = T.rows.slice(), open = d => ["idea", "pitched", "confirmed"].includes(d.status);
+  const up = all.filter(r => open(r.d)).sort((a, b) => ((a.d.date || "9999") < (b.d.date || "9999") ? -1 : 1)), past = all.filter(r => !open(r.d)).sort((a, b) => ((a.d.date || "") < (b.d.date || "") ? 1 : -1));
+  const booked = all.filter(r => ["confirmed", "delivered", "followed"].includes(r.d.status)), fees = booked.reduce((a, r) => a + r.d.fee, 0);
+  const blank = () => ({ id: null, d: cleanTalk({ site: "seniors", lang: "en", status: "idea" }) });
+  const form = () => {
+    const E = T.edit, d = E.d, inp = (label, key, attrs) => el("label", { class: "muted", style: "display:block;margin:8px 0 2px" }, label,
+      el("input", Object.assign({ type: "text", value: d[key] == null ? "" : d[key], style: "display:block;width:100%;margin-top:2px", onchange: e => { d[key] = e.target.value; } }, attrs || {})));
+    const sel = (label, key, opts) => el("label", { class: "muted", style: "display:block;margin:8px 0 2px" }, label,
+      el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { d[key] = e.target.value; } }, opts.map(([v, n]) => el("option", Object.assign({ value: v }, d[key] === v ? { selected: "" } : {}), n))));
+    return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, E.id ? "Edit talk" : "New talk"),
+      inp("Talk title", "title", { maxlength: "100", placeholder: "For example: AI basics for seniors" }), inp("Organizer (library, club, company)", "org", { maxlength: "100" }),
+      inp("Contact (name · email · phone)", "contact", { maxlength: "160" }), inp("Date", "date", { type: "date" }), inp("Place", "place", { maxlength: "120" }),
+      inp("Expected audience (people)", "size", { type: "number", inputmode: "numeric", min: "0" }), inp("Fee (CAD, leave 0 if none)", "fee", { type: "number", inputmode: "decimal", min: "0" }),
+      sel("Audience", "site", [["seniors", "Seniors"], ["business", "Business"]]), sel("Language", "lang", [["en", "English"], ["fr", "Français"]]), sel("Status", "status", TALK_ST),
+      el("label", { class: "muted", style: "display:block;margin:8px 0 2px" }, "Notes", el("textarea", { rows: "3", maxlength: "1500", style: "display:block;width:100%;margin-top:2px", onchange: e => { d.note = e.target.value; } }, d.note)),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" },
+        el("button", { class: "btn sm primary", onclick: () => talkSave(E.id, d) }, "Save talk"), el("button", { class: "btn sm", onclick: () => { T.edit = null; T.msg = ""; render(); } }, "Cancel")));
+  };
+  const card = r => {
+    const d = r.d, res = d.slug ? talkResults(d) : { n: 0, booked: 0, won: 0 }, url = d.slug ? talkUrl(d) : "", isPast = d.date && d.date < today && open(d);
+    const qrBox = () => {
+      const box = el("div", { style: "margin-top:8px" }), svg = el("div", { style: "max-width:240px;margin:0 auto" });
+      svg.innerHTML = talkQr(url).createSvgTag({ cellSize: 5, margin: 10, scalable: true });
+      box.append(svg, el("p", { class: "muted", style: "word-break:break-all;font-size:13px;margin:8px 0" }, url),
+        el("button", { class: "btn sm", onclick: async () => { say((await copyText(url)) ? "Link copied." : "Could not copy."); } }, "Copy link"),
+        el("button", { class: "btn sm primary", onclick: () => { T.png[r.id] = talkPng(d, url); render(); } }, "Make QR picture"), el("button", { class: "btn sm primary", onclick: () => openFlyer(r) }, "Make a flyer (PDF)"));
+      if (T.png[r.id]) box.append(el("img", { src: T.png[r.id], alt: "QR code picture", style: "display:block;max-width:100%;margin:10px auto;border:1px solid #d9dee5" }), el("p", { class: "muted", style: "font-size:13px;margin:0" }, "Press and hold the picture to save it or share it, then print it on your slides or handout."));
+      return box;
+    };
+    return el("div", { class: "card", style: "border-left:8px solid " + brandFor(d.site).colors.blue },
+      el("p", { style: "margin:0;font-weight:700;color:var(--navy)" }, d.title || d.org, isPast ? el("span", { class: "pill", style: "margin-left:8px" }, "Date passed") : null),
+      el("p", { class: "muted", style: "margin:2px 0 6px" }, [d.org && d.title ? d.org : "", d.date ? fmtDay(Date.parse(d.date + "T12:00:00")) : "No date yet", d.place, d.size ? d.size + " people" : "", d.fee ? fmt(d.fee) : "", brandFor(d.site).name + " (" + d.lang.toUpperCase() + ")"].filter(Boolean).join(" · ")),
+      el("select", { "aria-label": "Status", style: "margin:0 0 6px", onchange: e => talkSave(r.id, Object.assign({}, d, { status: e.target.value })) }, TALK_ST.map(([v, n]) => el("option", Object.assign({ value: v }, d.status === v ? { selected: "" } : {}), n))),
+      d.note ? el("p", { style: "margin:4px 0;white-space:pre-wrap" }, d.note) : null,
+      d.status === "delivered" ? el("div", { class: "pnext" }, el("div", { style: "font-weight:700;color:var(--navy)" }, "Next step"), el("div", { style: "margin:2px 0 8px" }, "Thank the organizer, then ask for a testimonial. Copy each email and paste it into your email agent."),
+        el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+          el("button", { class: "btn sm primary", onclick: async () => say(/@/.test(d.contact) ? ((await copyText(talkMail("thanks", d, r))) ? "Thank-you email copied." : "Could not copy.") : "Add the organizer's email under Edit first.") }, "Copy thank-you email"),
+          el("button", { class: "btn sm primary", onclick: async () => say(/@/.test(d.contact) ? ((await copyText(talkMail("testimonial", d, r))) ? "Testimonial request copied." : "Could not copy.") : "Add the organizer's email under Edit first.") }, "Copy testimonial request"),
+          el("button", { class: "btn sm", onclick: () => talkSave(r.id, Object.assign({}, d, { status: "followed" })) }, "Mark follow-up done"))) : null,
+      d.slug ? el("p", { class: "muted", style: "margin:6px 0" }, "From this QR: " + res.n + " website message" + (res.n === 1 ? "" : "s") + (res.booked ? ", " + res.booked + " booked or further" : "") + (res.won ? ", " + res.won + " won" : "") + ". Visits to the page by campaign talk-" + d.slug + " are in Google Analytics.") : null,
+      d.slug ? el("details", { style: "margin-top:6px", open: T.qr[r.id] ? "" : null, ontoggle: e => { T.qr[r.id] = e.target.open; } }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "QR code and link for this talk"), qrBox()) : null,
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" },
+        el("button", { class: "btn sm", onclick: () => { T.edit = { id: r.id, d: Object.assign({}, d) }; T.msg = ""; render(); window.scrollTo(0, 0); } }, "Edit"),
+        el("button", { class: "btn sm danger", onclick: () => { if (confirm("Delete this talk? This cannot be undone.")) talkDelete(r); } }, "Delete")));
+  };
+  return shell(el("h1", null, "Speaking engagements"),
+    el("p", { class: "muted" }, "Every talk, workshop or event in one place, from idea to follow-up. Each talk gets its own QR code, so you can see which events bring in leads."),
+    T.status === "error" ? el("div", { class: "note warn", role: "alert" }, T.msg) : T.msg ? el("div", { class: "note", role: "status" }, T.msg) : null,
+    all.length ? el("p", { class: "muted", style: "margin:0 0 8px" }, up.length + " upcoming or in progress, " + booked.length + " booked or done" + (fees ? ", " + fmt(fees) + " in fees" : "") + ".") : null,
+    T.edit ? form() : el("button", { class: "btn primary", disabled: T.status === "error", onclick: () => { T.edit = blank(); T.msg = ""; render(); window.scrollTo(0, 0); } }, "Add a talk"),
+    T.status === "loading" ? el("p", { class: "muted" }, "Loading…") : null,
+    up.length ? el("h2", null, "Upcoming and in progress") : null, ...up.map(card),
+    past.length ? el("h2", null, "Done or declined") : null, ...past.map(card),
+    T.status === "ok" && !all.length ? el("p", { class: "muted" }, "No talks yet. Tap “Add a talk”.") : null);
+}
+/* ---- Testimonial vault (table site_testimonials, migration/site_testimonials.sql). Recipe: docs/common-edits.md "Testimonials". ----
+   Private working copy (reply as received, consent record) + `shown`, the only part the websites can read (via RPC public_testimonials).
+   The database refuses to publish a row without a consent date and approved wording. */
+const TM_CONSENT = [["none", "Not asked yet, or they did not agree"], ["full", "OK with name, role and organization"], ["first", "OK with first name only"], ["anon", "OK anonymously (no name)"]];
+/* A Google review or Google Maps link (https only), shown on the Seniors site as "See this review on Google". */
+const gUrl = v => { try { const u = new URL(String(v || "").trim()); return u.protocol === "https:" && /(^|\.)(google\.com|google\.ca|goo\.gl|g\.page|share\.google)$/.test(u.hostname) && u.href.length <= 300 ? u.href : ""; } catch (e) { return ""; } };
+const cleanTm = d => {
+  d = d && typeof d === "object" ? d : {}; const s = (v, n) => isStr(v) ? v.trim().slice(0, n) : "";
+  return { name: s(d.name, 80), role: s(d.role, 120), org: s(d.org, 120), context: s(d.context, 160), email: s(d.email, 120), lang: d.lang === "fr" ? "fr" : d.lang === "en" ? "en" : "",
+    text: isStr(d.text) ? d.text.slice(0, 1500) : "", approved: s(d.approved, 1200), consent: TM_CONSENT.some(x => x[0] === d.consent) ? d.consent : "none", consent_date: dayOk(d.consent_date),
+    consent_note: s(d.consent_note, 300), review_url: gUrl(d.review_url), alt: s(d.alt, 1200), alt_context: s(d.alt_context, 160), alt_ok: d.alt_ok === true, lead_id: isStr(d.lead_id) && /^[A-Za-z0-9_-]{1,60}$/.test(d.lead_id) ? d.lead_id : "" };
+};
+/* Exactly what visitors will see, from what they agreed to. */
+const tmShown = d => ({ name: d.consent === "full" ? d.name : d.consent === "first" ? firstName(d.name) : "", role: d.consent === "full" ? d.role : "", org: d.consent === "full" ? d.org : "", context: d.context, text: d.approved, review_url: d.review_url, lang: d.lang, text_alt: d.alt_ok && d.alt.length >= 20 ? d.alt : "", context_alt: d.alt_ok && d.alt.length >= 20 ? d.alt_context : "" });
+const tmReady = d => d.consent !== "none" && !!d.consent_date && d.approved.length >= 20 && (d.lang === "en" || d.lang === "fr");
+function tmState() { return S.tm || (S.tm = { status: "idle", rows: [], msg: "", edit: null }); }
+async function tmLoad() {
+  const T = tmState(); if (S.auth.status !== "in" || T.status === "loading") return; T.status = "loading";
+  const r = await sbReq("GET", "site_testimonials?select=id,site,status,data,published_at&order=updated_at.desc&limit=200");
+  if (r.ok && Array.isArray(r.json)) { T.rows = r.json.map(x => ({ id: x.id, site: x.site === "business" ? "business" : "seniors", status: x.status === "published" ? "published" : "draft", d: cleanTm(x.data), at: x.published_at })); T.status = "ok"; T.msg = ""; }
+  else { T.status = "error"; T.msg = r.status === 404 || (r.json && /does not exist|schema cache|PGRST20/i.test(JSON.stringify(r.json))) ? "Run migration/site_testimonials.sql in Supabase first." : capErr(r); }
+  if (["testimonials", "home"].includes(S.screen)) render();
+}
+async function tmSave(id, site, d, status) {
+  const T = tmState(), clean = cleanTm(d), old = T.rows.find(x => x.id === id);
+  if (!clean.text && !clean.approved) { T.msg = "Paste their reply or write the approved wording first."; render(); return false; }
+  if (status === "published" && !tmReady(clean)) { T.msg = "To publish: choose the language the testimonial was written in, choose how they agreed to be credited, enter the date they agreed, and write the approved wording (at least 20 characters)."; render(); return false; }
+  const body = { site, status, data: Object.assign({}, clean, { shown: tmShown(clean) }), updated_at: new Date().toISOString() };
+  if (status === "published") { if (!(old && old.status === "published" && old.at)) body.published_at = new Date().toISOString(); } else body.published_at = null;
+  const r = id ? await sbReq("PATCH", "site_testimonials?id=eq." + encodeURIComponent(id), body, "return=representation") : await sbReq("POST", "site_testimonials", body, "return=representation");
+  if (!(r.ok && Array.isArray(r.json) && r.json[0])) { T.msg = "Not saved. " + (r.json && /consent/i.test(JSON.stringify(r.json)) ? "The database requires consent and approved wording to publish." : capErr(r)); render(); return false; }
+  const row = { id: r.json[0].id, site, status, d: clean, at: r.json[0].published_at }, i = T.rows.findIndex(x => x.id === row.id); if (i >= 0) T.rows[i] = row; else T.rows.unshift(row);
+  T.msg = status === "published" ? "Published. It shows on the website after a page reload." : ""; T.edit = null; render();
+  if (status === "published") tmSyncBox(site, "published"); else if (old && old.status === "published") tmSyncBox(site, "unpublished");
+  return true;
+}
+/* After publishing, unpublishing or editing a live testimonial: explain when the saved copy for search engines refreshes, and how to run it now. */
+const TM_SYNC = { seniors: { repo: "imetrobert/aiwithrobert", name: "Seniors site", min: 17 }, business: { repo: "imetrobert/aiwithrobert-biz", name: "Business site", min: 27 } };
+function nextDailyRun(min) {
+  const n = new Date(), t = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), 9, min, 0));
+  if (t <= n) t.setUTCDate(t.getUTCDate() + 1);
+  return t.toLocaleString("en-CA", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Toronto", timeZoneName: "short" });
+}
+function tmSyncBox(site, action) {
+  const c = TM_SYNC[site] || TM_SYNC.business, url = "https://github.com/" + c.repo + "/actions/workflows/sync-testimonials.yml";
+  const close = () => ov.remove(), p = (t, st) => el("p", { style: "margin:0 0 12px;font-size:16px;line-height:1.5;color:var(--navy)" + (st || "") }, t);
+  const ov = el("div", { class: "modal", role: "dialog", "aria-modal": "true" }, el("div", { class: "mbox" },
+    p(action === "unpublished" ? "Unpublished." : "Saved and live.", ";font-weight:700;font-size:18px"),
+    p(action === "unpublished" ? "Visitors may still see it on the " + c.name + " until the refresh below, because a saved copy of the page holds it." : "Visitors to the " + c.name + " see it right away (after a page reload)."),
+    p("The saved copy that search engines and AI crawlers read refreshes by itself on " + nextDailyRun(c.min) + "."),
+    p("Want it sooner? Tap the button below (GitHub may ask you to sign in), tap \u201CRun workflow\u201D, then the green \u201CRun workflow\u201D button. It takes about a minute."),
+    el("a", { class: "btn primary", href: url, target: "_blank", rel: "noopener", style: "display:block;text-align:center;text-decoration:none" }, "Open GitHub to refresh now"),
+    el("button", { class: "btn link", onclick: close }, "Close")));
+  document.body.append(ov);
+}
+async function tmDelete(row) {
+  const r = await sbReq("DELETE", "site_testimonials?id=eq." + encodeURIComponent(row.id)), T = tmState();
+  if (r.ok) { T.rows = T.rows.filter(x => x.id !== row.id); T.msg = "Deleted."; } else T.msg = "Not deleted. " + capErr(r); render();
+}
+function tmOpen() { const T = tmState(); T.msg = ""; T.edit = null; if (T.status !== "loading") T.status = "idle"; S.screen = "testimonials"; render(); window.scrollTo(0, 0); tmLoad(); }
+/* From a lead: start a new testimonial with the client's details filled in. */
+function tmStart(r) {
+  const T = tmState(), e = ((r.lead && r.lead.contact || "").match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0];
+  T.edit = { id: null, site: r.brand, status: "draft", d: cleanTm({ name: refPerson(r), org: r.brand === "business" ? r.name : "", email: e, lang: "", lead_id: r.id }) }; T.msg = ""; S.screen = "testimonials"; render(); window.scrollTo(0, 0); if (T.status === "idle") tmLoad();
+}
+const TM_MAIL = {
+  en: { subj: "Is it OK to share your kind words?", body: "Hi {name},\n\nThank you for your kind words{about}. I would like to share them on my website, exactly as written here:\n\n“{text}”\n\nCould you reply to confirm two things?\n1. You are happy for me to publish this wording.\n2. How you would like to be credited: full name, role and organization / first name only / anonymously.\n\nYou can change your mind at any time by writing to me, and I will remove it." },
+  fr: { subj: "Puis-je partager vos mots gentils?", body: "Bonjour {name},\n\nMerci pour vos mots gentils{about}. J'aimerais les partager sur mon site, exactement comme ci-dessous :\n\n« {text} »\n\nPourriez-vous répondre pour confirmer deux choses?\n1. Vous acceptez que je publie ce texte.\n2. Comment vous souhaitez être cité : nom complet, titre et organisation / prénom seulement / de façon anonyme.\n\nVous pouvez changer d'avis à tout moment en m'écrivant, et je le retirerai." }
+};

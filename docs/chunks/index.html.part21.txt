@@ -1,0 +1,321 @@
+[index.html lines 4030-4349; generated piece, edit index.html itself]
+function deckHtml(d) {
+  const doc = document.implementation.createHTMLDocument(d.title);
+  doc.documentElement.setAttribute("lang", d.language);
+  const meta = doc.createElement("meta"); meta.setAttribute("charset", "utf-8"); doc.head.prepend(meta);
+  const vp = doc.createElement("meta"); vp.setAttribute("name", "viewport"); vp.setAttribute("content", "width=device-width, initial-scale=1"); doc.head.append(vp);
+  const c = brandFor(d.session_type).colors, st = doc.createElement("style");
+  st.textContent = ":root{--navy:" + c.navy + ";--blue:" + c.blue + ";--light:" + c.light + ";--sky:" + c.sky + ";--onblue:" + (c.onAccent || "#fff") + ";--blue-text:" + (c.accentText || c.blue) + "}" + document.getElementById("appcss").textContent.replace(/^:root\{[^}]*\}/m, "") + DECK_PRESENT_CSS;
+  doc.head.append(st);
+  const dk = doc.createElement("div"); dk.id = "deck"; dk.className = "deck" + (d.session_type === "business" ? " biz" : "");
+  deckSlides(d).forEach(n => dk.append(doc.importNode(n, true)));
+  const ctl = doc.createElement("div"); ctl.id = "ctl";
+  [["bp", "‹"], ["bn", "›"], ["bt", "N"], ["bf", "⛶"]].forEach(([id, tx]) => { const b = doc.createElement("button"); b.id = id; b.type = "button"; b.textContent = tx; ctl.append(b); });
+  const ctr = doc.createElement("button"); ctr.id = "ctr"; ctr.type = "button"; ctl.append(ctr);
+  const pr = doc.createElement("div"); pr.id = "prog";
+  doc.body.append(dk, ctl, pr);
+  const sc = doc.createElement("script"); sc.textContent = DECK_JS; doc.body.append(sc);
+  return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
+}
+
+/* ---- Export ------------------------------------------------------------- */
+/* Printing: @page margin 0 stops the phone/browser from stamping the page address, date and page number in the margins. The page margins are rebuilt
+   with side padding on the body plus a spacer header and footer row that repeat on every printed page. */
+const STANDALONE_CSS = "body{margin:0 auto;padding:12px;max-width:760px}table.pg{width:100%;border-collapse:collapse}table.pg td{padding:0;display:block}table.pg thead,table.pg tfoot{display:none}@media print{@page{margin:0}body{max-width:none;padding:0 14mm}table.pg{display:table}table.pg td{display:table-cell}table.pg thead{display:table-header-group}table.pg tfoot{display:table-footer-group}table.pg thead td,table.pg tfoot td{height:14mm}}";
+function slug(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "handout"; }
+function standaloneHtml(d) {
+  if (d.output_type === "deck") return deckHtml(d);
+  const doc = document.implementation.createHTMLDocument(d.title);
+  doc.documentElement.setAttribute("lang", d.language);
+  const meta = doc.createElement("meta"); meta.setAttribute("charset", "utf-8"); doc.head.prepend(meta);
+  const vp = doc.createElement("meta"); vp.setAttribute("name", "viewport"); vp.setAttribute("content", "width=device-width, initial-scale=1"); doc.head.append(vp);
+  const c = brandFor(d.session_type).colors, st = doc.createElement("style");
+  st.textContent = ":root{--navy:" + c.navy + ";--blue:" + c.blue + ";--light:" + c.light + ";--sky:" + c.sky + ";--onblue:" + (c.onAccent || "#fff") + ";--blue-text:" + (c.accentText || c.blue) + "}" + document.getElementById("appcss").textContent.replace(/^:root\{[^}]*\}/m, "") + STANDALONE_CSS;
+  doc.head.append(st);
+  const tb = doc.createElement("table"), cell = (tag) => { const g = doc.createElement(tag), r = doc.createElement("tr"), td = doc.createElement("td"); r.append(td); g.append(r); return [g, td]; };
+  const [th] = cell("thead"), [tf] = cell("tfoot"), [tbd, bc] = cell("tbody");
+  tb.className = "pg"; bc.append(doc.importNode(renderDeliverable(d), true)); tb.append(th, tf, tbd); doc.body.append(tb);
+  return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
+}
+function plainText(d) {
+  const l = docL(d), o = [d.title, "", d.intro, ""];
+  const list = (a, num) => a.map((x, i) => (num ? (i + 1) + ". " : "- ") + x);
+  d.blocks.forEach(b => {
+    switch (b.type) {
+      case "section": o.push(b.heading, b.body); break;
+      case "slide": o.push(b.heading, ...list(b.points)); if (b.notes) o.push(b.notes); break;
+      case "fill_in": o.push(b.heading); if (b.instructions) o.push(b.instructions); o.push(...b.items.map(x => "- " + x + " ______")); break;
+      case "write_box": o.push(b.heading, b.prompt, "______"); break;
+      case "survey_question": o.push(b.question); if (b.kind === "scale") o.push("1 2 3 4 5" + (b.options.length ? " (" + b.options.join(" / ") + ")" : "")); else if (b.kind === "text") o.push("______"); else o.push(...b.options.map(x => (b.kind === "multi" ? "[ ] " : "( ) ") + x)); break;
+      case "steps": o.push(b.heading, ...list(b.items, true)); break;
+      case "comparison_table": o.push(b.heading, b.columns.join(" | "), ...b.rows.map(r => r.join(" | "))); break;
+      case "practice_prompt": o.push(l.tryIt + ": " + b.heading, b.prompt); if (b.note) o.push(b.note); break;
+      case "workflow": o.push(l.workflow + ": " + b.heading, b.purpose, ...list(b.steps, true), l.reuse + ": " + b.reuse); break;
+      case "tip": o.push((b.style === "safety" ? l.safety : l.tip) + ": " + b.body); break;
+      case "cheat_sheet": o.push(b.heading, ...list(b.items)); break;
+      case "next_steps": o.push(l.next, ...list(b.items)); break;
+      case "disclaimer": o.push(b.body); break;
+    }
+    o.push("");
+  });
+  o.push(brandFor(d.session_type).line1, brandFor(d.session_type).line2);
+  return o.join("\n");
+}
+let blobUrl = null;
+/* ---- In-app PDF (no browser print stamps). Each top-level part of the document is drawn to an image with html2canvas, then placed on A4 pages with jsPDF.
+   The two libraries load from a CDN the first time. Parts are never split unless one is taller than a page. ---- */
+const PDF_LIBS = ["https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js", "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"];
+const loadScriptOnce = src => new Promise((ok, no) => { if (document.querySelector('script[data-lib="' + src + '"]')) return ok(); const sc = document.createElement("script"); sc.src = src; sc.dataset.lib = src; sc.onload = () => ok(); sc.onerror = () => no(new Error("load " + src)); document.head.append(sc); });
+async function pdfBuild(d, progress) {
+  for (const u of PDF_LIBS) await loadScriptOnce(u);
+  const PW = 794, PH = 1123, M = 53, CW = PW - 2 * M, SC = 2, K = 595.28 / PW;
+  const c = brandFor(d.session_type).colors, vars = "--navy:" + c.navy + ";--blue:" + c.blue + ";--light:" + c.light + ";--sky:" + c.sky + ";--onblue:" + (c.onAccent || "#fff") + ";--blue-text:" + (c.accentText || c.blue);
+  if (d.output_type === "deck") {
+    const SW = 1280, DK = 842, DH = 595.28, slides = deckSlides(d), dm = 24, sw = DK - 2 * dm, sh = sw * 9 / 16;
+    const stg = el("div", { style: "position:fixed;left:-10000px;top:0;width:" + SW + "px;background:#fff;" + vars }, el("style", null, ".pdfdeck .sf::after{content:none}")); document.body.append(stg);
+    const dp = new window.jspdf.jsPDF({ unit: "pt", format: "a4", orientation: "landscape", compress: true });
+    try {
+      for (let i = 0; i < slides.length; i++) {
+        progress(i + 1, slides.length);
+        const hd = el("div", { class: "pdfdeck deck" + (d.session_type === "business" ? " biz" : ""), style: "width:" + SW + "px" }, slides[i].cloneNode(true));
+        stg.replaceChildren(el("style", null, ".pdfdeck .sf::after{content:none}.pdfdeck .sl{box-shadow:none;border-radius:0;margin:0}"), hd);
+        await new Promise(r => setTimeout(r, 0));
+        const cv = await window.html2canvas(hd, { scale: 1.5, backgroundColor: "#ffffff", useCORS: true, logging: false });
+        if (i) dp.addPage();
+        dp.addImage(cv.toDataURL("image/jpeg", 0.9), "JPEG", dm, (DH - sh) / 2, sw, sh);
+      }
+    } finally { stg.remove(); }
+    return dp.output("blob");
+  }
+  const root = renderDeliverable(d), parts = [];
+  Array.from(root.children).forEach(ch => { if (ch.classList.contains("dbody")) Array.from(ch.children).forEach(k => parts.push({ node: k, wrap: ch })); else parts.push({ node: ch }); });
+  const stage = el("div", { style: "position:fixed;left:-10000px;top:0;width:" + CW + "px;background:#fff;" + vars }); document.body.append(stage);
+  const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "a4", compress: true });
+  const top = M * K, room = (PH - 2 * M) * K; let y = top;
+  const newPage = () => { pdf.addPage(); y = top; };
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      progress(i + 1, parts.length);
+      const holder = root.cloneNode(false); holder.style.cssText = "width:" + CW + "px;box-shadow:none;border:0;border-radius:0;overflow:visible;background:#fff;" + vars;
+      if (parts[i].wrap) { const w = parts[i].wrap.cloneNode(false); w.append(parts[i].node.cloneNode(true)); holder.append(w); } else holder.append(parts[i].node.cloneNode(true));
+      stage.replaceChildren(holder);
+      await new Promise(r => setTimeout(r, 0));
+      const cv = await window.html2canvas(holder, { scale: SC, backgroundColor: "#ffffff", useCORS: true, logging: false });
+      if (!cv.height) continue;
+      const h = cv.height / SC * K, w = CW * K;
+      if (h <= room - (y - top)) { pdf.addImage(cv.toDataURL("image/jpeg", 0.9), "JPEG", M * K, y, w, h); y += h; }
+      else if (h <= room) { newPage(); pdf.addImage(cv.toDataURL("image/jpeg", 0.9), "JPEG", M * K, y, w, h); y += h; }
+      else {
+        const sliceH = Math.floor(room / K * SC);
+        for (let o = 0; o < cv.height; o += sliceH) {
+          if (y > top) newPage();
+          const part = document.createElement("canvas"); part.width = cv.width; part.height = Math.min(sliceH, cv.height - o);
+          part.getContext("2d").drawImage(cv, 0, o, cv.width, part.height, 0, 0, cv.width, part.height);
+          const ph = part.height / SC * K; pdf.addImage(part.toDataURL("image/jpeg", 0.9), "JPEG", M * K, y, w, ph); y += ph;
+        }
+      }
+    }
+  } finally { stage.remove(); }
+  return pdf.output("blob");
+}
+function exportPanel(d) {
+  const html = standaloneHtml(d), isDeck = d.output_type === "deck", name = slug(d.title) + "-" + d.language + (isDeck ? "-slides" : "") + ".html";
+  const blob = new Blob([html], { type: "text/html" });
+  if (blobUrl) URL.revokeObjectURL(blobUrl);
+  blobUrl = URL.createObjectURL(blob);
+  const msg = el("p", { class: "muted", role: "status" });
+  const share = el("button", { class: "btn", onclick: async () => {
+    try {
+      const f = new File([blob], name, { type: "text/html" });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: d.title }); msg.textContent = t("shared"); }
+      else msg.textContent = t("shareFail");
+    } catch (e) { if (!e || e.name !== "AbortError") msg.textContent = t("shareFail"); }
+  } }, t("shareFile"));
+  const pdfBox = el("div", null);
+  const pdfBtn2 = el("button", { class: "btn primary", onclick: async () => {
+    pdfBtn2.disabled = true; pdfBox.replaceChildren(); msg.textContent = t("pdfBusy") + "\u2026";
+    try {
+      const pb = await pdfBuild(d, (n, m) => { msg.textContent = t("pdfBusy") + " " + n + "/" + m + "\u2026"; });
+      const fname = slug(d.title) + "-" + d.language + ".pdf", pf = new File([pb], fname, { type: "application/pdf" }), purl = URL.createObjectURL(pb);
+      msg.textContent = t("pdfReady");
+      pdfBox.replaceChildren(
+        el("a", { class: "btn primary", href: purl, target: "_blank", rel: "noopener", download: fname, style: "text-decoration:none" }, t("pdfOpen")),
+        el("button", { class: "btn", onclick: async () => { try { if (navigator.canShare && navigator.canShare({ files: [pf] })) await navigator.share({ files: [pf], title: d.title }); else msg.textContent = t("pdfShareFail"); } catch (e) { if (!e || e.name !== "AbortError") msg.textContent = t("pdfShareFail"); } } }, t("pdfShare")));
+      pdfBtn2.className = "btn"; pdfBtn2.setAttribute("aria-disabled", "true"); /* stays greyed out: the PDF is built, Open PDF is now the main button */
+    } catch (e) { msg.textContent = t("pdfFail"); pdfBtn2.disabled = false; }
+  } }, t("pdfDl"));
+  const copy = el("button", { class: "btn", onclick: async () => { msg.textContent = (await copyText(plainText(d))) ? t("textCopied") : t("copyFail"); } }, t("copyText"));
+  /* Print: opens the printable page in a new tab and starts the print dialog by itself. */
+  const printBtn = el("button", { class: "btn", onclick: () => {
+    const ph = html.replace("</body>", "<script>window.addEventListener('load',function(){setTimeout(function(){window.print()},500)})<\/script></body>");
+    const pu = URL.createObjectURL(new Blob([ph], { type: "text/html" }));
+    if (!window.open(pu, "_blank")) msg.textContent = t("popupBlocked");
+  } }, t("pdfBtn"));
+  return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, t("exportTitle")),
+    isDeck ? el("a", { class: "btn primary", href: blobUrl, target: "_blank", rel: "noopener", style: "text-decoration:none" }, t("presentBtn")) : null,
+    isDeck ? el("p", { class: "muted" }, t("presentTip")) : null,
+    pdfBtn2, pdfBox,
+    printBtn, share,
+    copy, msg,
+    el("a", { class: "btn link", href: blobUrl, download: name, style: "text-decoration:none;line-height:30px" }, t("downloadFile")));
+}
+
+/* ---- Import screen ------------------------------------------------------- */
+function runValidation(text) {
+  const type = currentType();
+  const r = validateText(text, type, S.lang);
+  if (r.errors.length) { S.errors = r.errors; S.result = null; }
+  else { S.errors = []; S.result = r.data; S.tab = "edit"; S.screen = "edit"; }
+  render(); window.scrollTo(0, 0);
+}
+
+function importScreen() {
+  const ta = el("textarea", { placeholder: t("pastePh"), "aria-label": t("pastePh"), style: "min-height:220px;font:14px/1.4 ui-monospace,Menlo,monospace", autocapitalize: "off", autocorrect: "off", spellcheck: "false", oninput: e => { S.paste = e.target.value; } });
+  ta.value = S.paste;
+  const file = el("input", { type: "file", accept: ".json,.txt,application/json,text/plain", style: "display:none", onchange: e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    if (f.size > LIMITS.bytes) { S.errors = [t("e_big")]; render(); return; }
+    const fr = new FileReader();
+    fr.onerror = () => { S.errors = [t("e_parse") + " " + shorten(fr.error && fr.error.message, 100)]; render(); };
+    fr.onload = () => { S.paste = String(fr.result || ""); runValidation(S.paste); };
+    fr.readAsText(f);
+  } });
+  const shown = S.errors.slice(0, 12);
+  return shell(
+    el("h1", null, t("importTitle")), el("p", { class: "muted" }, t("importSub")),
+    S.errors.length ? el("div", { class: "err", role: "alert" }, el("b", null, t("problems")),
+      el("ul", null, shown.map(x => el("li", null, x))),
+      S.errors.length > 12 ? el("div", null, "+" + (S.errors.length - 12) + " " + t("moreErrs")) : null) : null,
+    ta, sharpenBox(),
+    el("button", { class: "btn primary", onclick: () => runValidation(S.paste) }, t("validate")),
+    file, el("button", { class: "btn", onclick: () => file.click() }, t("importFile")),
+    el("button", { class: "btn link", onclick: () => { S.screen = "composer"; render(); window.scrollTo(0, 0); } }, t("backPrompt")));
+}
+
+/* ---- Edit + preview screen ---------------------------------------------- */
+function textField(obj, key, label, opts) {
+  opts = opts || {};
+  const inp = opts.long ? el("textarea", { oninput: e => { obj[key] = e.target.value; } }) : el("input", { type: "text", oninput: e => { obj[key] = e.target.value; } });
+  inp.value = obj[key] || "";
+  return el("div", null, el("label", null, label), inp);
+}
+function listField(obj, key, label) {
+  const ta = el("textarea", { oninput: e => { obj[key] = e.target.value.split("\n").map(s => s.trim()).filter(Boolean); } });
+  ta.value = (obj[key] || []).join("\n");
+  return el("div", null, el("label", null, label), ta);
+}
+function tableField(b) {
+  const wrap = el("div");
+  const build = () => {
+    const n = b.columns.length, tpl = "grid-template-columns:repeat(" + n + ",minmax(0,1fr))";
+    const cell = (arr, i) => { const x = el("input", { type: "text", oninput: e => { arr[i] = e.target.value; } }); x.value = arr[i] || ""; return x; };
+    wrap.replaceChildren(
+      el("label", null, "columns"), el("div", { class: "grid", style: tpl }, b.columns.map((_, i) => cell(b.columns, i))),
+      el("label", null, "rows"),
+      b.rows.map((r, ri) => el("div", null, el("div", { class: "grid", style: tpl }, r.map((_, ci) => cell(r, ci))),
+        el("button", { class: "btn sm danger", disabled: b.rows.length < 2, onclick: () => { b.rows.splice(ri, 1); build(); } }, t("removeRow")))),
+      el("button", { class: "btn sm", onclick: () => { b.rows.push(b.columns.map(() => "")); build(); } }, t("addRow")));
+  };
+  build();
+  return wrap;
+}
+function blockEditor(b, i, all) {
+  const spec = BLOCK_SPECS[b.type], fields = [];
+  for (const [k, rule] of Object.entries(spec)) {
+    if (Array.isArray(rule)) {
+      const sel = el("select", { style: "font:inherit;font-size:17px;padding:10px;border-radius:12px;border:2px solid var(--line);width:100%", onchange: e => { b[k] = e.target.value; } },
+        rule.map(v => el("option", { value: v }, v)));
+      sel.value = b[k]; fields.push(el("div", null, el("label", null, k), sel));
+    } else if (rule === "a" || rule === "a?") fields.push(listField(b, k, k));
+    else if (rule === "m") fields.push(tableField(b));
+    else fields.push(textField(b, k, k, { long: !["heading"].includes(k) }));
+  }
+  const mv = d => () => { const j = i + d; if (j < 0 || j >= all.length) return; [all[i], all[j]] = [all[j], all[i]]; render(); };
+  return el("div", { class: "ed" },
+    el("span", { class: "pill" }, (i + 1) + ". " + L(BLOCK_LABELS[b.type])), fields,
+    el("div", { style: "margin-top:10px" },
+      el("button", { class: "btn sm", disabled: i === 0, onclick: mv(-1) }, t("up")),
+      el("button", { class: "btn sm", disabled: i === all.length - 1, onclick: mv(1) }, t("down")),
+      el("button", { class: "btn sm danger", onclick: () => { if (confirm(t("confirmRemove"))) { all.splice(i, 1); render(); } } }, t("remove"))));
+}
+async function saveNow() {
+  lastSaved = ""; persist(); S.saveMsg = "Saving..."; render();
+  await Cloud.flush();
+  const at = new Date().toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" }), c = S.cloud.status;
+  S.libSig = curSig();
+  S.saveMsg = c === "ok" ? "Saved to your library on this device and in your cloud account at " + at + "." : "Saved on this device at " + at + ". Cloud copy: " + (c === "setup" ? "not set up yet" : c === "offline" ? "offline, will retry" : "problem, will retry") + ".";
+  render();
+}
+const curSig = () => { syncCur(); return JSON.stringify([S.name, S.brand, S.sel, S.answers, S.results, S.pastes]); };
+const isDirty = () => curSig() !== S.libSig;
+function goStart() { S.modal = false; S.saveMsg = ""; S.screen = "home"; render(); window.scrollTo(0, 0); }
+function leaveModal() {
+  return el("div", { class: "modal", role: "dialog", "aria-modal": "true" }, el("div", { class: "mbox" },
+    el("h2", { style: "margin-top:0" }, "Save before going back?"),
+    el("p", { class: "muted" }, "You have changes that are not saved to your library yet. Your work is also autosaved on this device."),
+    el("button", { class: "btn primary", onclick: async () => { await saveNow(); goStart(); } }, "Save and go to start"),
+    el("button", { class: "btn", onclick: goStart }, "Go to start without saving"),
+    el("button", { class: "btn link", onclick: () => { S.modal = false; render(); } }, "Cancel")));
+}
+function nameField() {
+  return el("label", { class: "namef" }, el("span", { class: "muted", style: "display:block;margin:0 0 4px" }, "Name (optional)"),
+    el("input", { type: "text", maxlength: "80", value: S.name || "", placeholder: "e.g. Tuesday group at the library", "aria-label": "Name for this saved profile",
+      oninput: e => { S.name = e.target.value.slice(0, 80); }, onchange: () => { if (S.sid) persist(); } }));
+}
+function saveBar() {
+  return el("div", { class: "actbar" },
+    el("div", { class: "row" },
+      el("button", { class: "btn", onclick: () => { if (isDirty()) { S.modal = true; render(); } else goStart(); } }, "← Start"),
+      el("button", { class: "btn primary", onclick: saveNow }, "Save")),
+    el("div", { class: "muted", role: "status", style: "margin:6px 2px 0;font-size:13px" }, S.saveMsg || (isDirty() ? "Not saved to your library yet." : "Saved to your library.")));
+}
+function editScreen() {
+  const d = S.result;
+  const tabs = el("div", { class: "seg dark", role: "group", style: "margin-bottom:12px" },
+    [["edit", "tabEdit"], ["preview", "tabPreview"]].map(([id, key]) => el("button", { "aria-pressed": String(S.tab === id), onclick: () => { S.tab = id; render(); window.scrollTo(0, 0); } }, t(key))));
+  const body = S.tab === "edit"
+    ? [el("p", { class: "muted" }, t("editHint")), el("span", { class: "pill" }, L(currentType().label)),
+       el("div", { class: "ed" }, textField(d, "title", t("title")), textField(d, "intro", t("intro"), { long: true })),
+       d.blocks.map((b, i) => blockEditor(b, i, d.blocks))]
+    : [exportPanel(d), previewOf(d)];
+  return shell(saveBar(), nameField(), tabs, body,
+    el("button", { class: "btn primary", onclick: saveNow }, "Save to library"),
+    currentType().local ? el("button", { class: "btn", onclick: () => { S.screen = "feas"; render(); window.scrollTo(0, 0); } }, "Back to the Feasibility check") : el("button", { class: "btn", onclick: () => { S.screen = "import"; S.errors = []; render(); window.scrollTo(0, 0); } }, t("newImport")),
+    el("button", { class: "btn", onclick: () => { S.screen = "hub"; render(); window.scrollTo(0, 0); } }, t("hubBack")),
+    currentType().local ? null : el("button", { class: "btn link", onclick: () => { S.screen = "composer"; render(); window.scrollTo(0, 0); } }, t("backPrompt")));
+}
+
+/* ==========================================================================
+   SURVEYS  -  paper workshop feedback forms: read a photo (Gemini) or paste a chatbot reply, review, save, and see results.
+   Stored in the shared Supabase table survey_responses (migration/survey_responses.sql). Gemini is OPTIONAL: the copy/paste route
+   needs no API key. The Gemini key (if you use it) stays in this browser only.
+   ========================================================================== */
+const SV_TOPICS = [["chatgpt_emails", "Using ChatGPT to write emails & answer questions", "ChatGPT / Emails"], ["online_scams", "Spotting online scams & phishing emails", "Online Scams"], ["ai_translate", "Using AI to translate text or communicate", "AI Translation"], ["ai_images", "Creating AI images & creative AI tools", "AI Images"], ["smartphones_tablets", "Getting better at smartphones & tablets", "Smartphones & Tablets"], ["video_calling", "Video calling family & friends (Zoom, FaceTime)", "Video Calling"], ["online_banking", "Safe online banking & protecting your accounts", "Online Banking"], ["ai_health", "AI for managing health info & appointments", "AI for Health"], ["social_media", "Social media basics (Facebook, Instagram)", "Social Media"]];
+const SV_SUPPORT = [["newsletter", "Monthly newsletter with tech tips & AI news"], ["group_workshops", "Regular community group workshops"], ["helpline", "On-call helpline for tech questions"], ["video_tutorials", "Short video tutorials by email or WhatsApp"], ["private_group", "Private online group (WhatsApp / Facebook)"]];
+const SV_TOPIC_SHORT = Object.fromEntries(SV_TOPICS.map(x => [x[0], x[2]]));
+const SV_COLS = ["workshop_date", "workshop_location", "first_name", "last_name", "email", "phone", "address", "age_range", "preferred_language", "gender", "tech_comfort", "tech_interest", "ai_interest", "topics", "topics_other", "learning_format", "zoom_comfort", "online_preference", "ongoing_support", "enjoyed_most", "next_topic_comments", "wants_newsletter", "source_pdf_name"];
+const SV_ARR = ["topics", "ongoing_support"];
+const SV_SECTIONS = [
+  { title: "Personal information", f: [
+    { k: "first_name", l: "First name" }, { k: "last_name", l: "Last name" }, { k: "email", l: "Email", t: "email" }, { k: "phone", l: "Phone" }, { k: "address", l: "Address / Apt" },
+    { k: "workshop_date", l: "Workshop date", t: "date" }, { k: "workshop_location", l: "Workshop location", ph: "e.g. Community Library, Room 2" },
+    { k: "age_range", l: "Age range", t: "radio", o: [["under_50", "Under 50"], ["50_64", "50–64"], ["65_74", "65–74"], ["75_plus", "75+"]] },
+    { k: "preferred_language", l: "Preferred language", t: "radio", o: [["english", "English"], ["french", "French"], ["both", "Both / Either"]] },
+    { k: "gender", l: "Gender", t: "radio", o: [["male", "Male"], ["female", "Female"], ["prefer_not", "Prefer not to say"]] }] },
+  { title: "Technology comfort", f: [
+    { k: "tech_comfort", l: "1. Comfortable with technology?", t: "radio", o: [["very", "Very comfortable"], ["somewhat", "Somewhat"], ["not_very", "Not very"], ["not_at_all", "Not at all"]] },
+    { k: "tech_interest", l: "2. Interested in improving tech skills?", t: "radio", o: [["very", "Very interested"], ["somewhat", "Somewhat"], ["not_very", "Not very"]] },
+    { k: "ai_interest", l: "3. Interested in learning about AI?", t: "radio", o: [["very", "Very interested"], ["somewhat", "Somewhat"], ["not_very", "Not very"]] }] },
+  { title: "Topics & future workshops", f: [
+    { k: "topics", l: "4. Topics of interest", t: "check", o: SV_TOPICS.map(x => [x[0], x[1]]) },
+    { k: "topics_other", l: "Other topic (from the write-in line)" },
+    { k: "learning_format", l: "5. Preferred learning format", t: "radio", o: [["one_on_one", "One-on-one tutoring"], ["small_group", "Small group workshop"], ["online", "Online / virtual class"], ["no_preference", "No preference"]] }] },
+  { title: "How you like to learn", f: [
+    { k: "zoom_comfort", l: "6. Comfortable joining online video calls?", t: "radio", o: [["very", "Very comfortable"], ["somewhat", "Somewhat"], ["not_very", "Not very"], ["never_tried", "Never tried"]] },
+    { k: "online_preference", l: "7. Would you attend online instead of in person?", t: "radio", o: [["much_more", "Much more likely"], ["slightly_more", "Slightly more likely"], ["same", "Same / no difference"], ["slightly_less", "Slightly less likely"], ["much_less", "Much less likely"]] },
+    { k: "ongoing_support", l: "8. Ongoing support you would sign up for", t: "check", o: SV_SUPPORT }] },
+  { title: "Feedback", f: [
+    { k: "enjoyed_most", l: "9. What did you enjoy most?", t: "area" }, { k: "next_topic_comments", l: "10. Next topic / other comments", t: "area" },
+    { k: "wants_newsletter", l: "Yes — keep me informed about upcoming workshops & offers", t: "bool" }] }];
+const SV_LABELS = {}; SV_SECTIONS.forEach(s => s.f.forEach(f => { SV_LABELS[f.k] = f.l.replace(/^\d+\.\s*/, ""); }));

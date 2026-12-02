@@ -1,0 +1,255 @@
+[index.html lines 3776-4029; generated piece, edit index.html itself]
+
+/* Optional second message for the same AI chat: makes the first reply more specific to this client. */
+function sharpenPrompt() {
+  return ["Review the JSON you just produced against the intake I gave you. Make it more specific to this client. Do this silently, then send the full corrected JSON.",
+    "- Go through every section, practice prompt, workflow, slide, tip and question. Apply the swap test: if it could appear unchanged in a deliverable for a different client in a different line of work, rewrite it around this client's own details (their role, named tools, named tasks, documents, kinds of email, their own words) or remove it.",
+    "- Fill in every prompt with what the intake already answers. Leave at most one or two [placeholders], only for what changes each time.",
+    "- Rename any title that names a general skill so that it names the client's real task.",
+    "- Put what matters most to this client first and give it the most depth. Do not add items to reach a count.",
+    "- Do not invent facts, tools, clients, numbers or results that are not in the intake. Keep every safety and privacy caution.",
+    "- Keep exactly the same JSON format: same top-level fields and values for schema_version, session_type, output_type and language, and only the block types and fields used before.",
+    JSON_RULES].join("\n");
+}
+function sharpenBox() {
+  const m = el("span", { class: "muted", role: "status", style: "display:block" });
+  return el("div", { class: "note" }, el("b", null, "Optional: make it more specific"),
+    el("div", { style: "margin:4px 0 8px" }, "If the first reply reads as generic, send this second message in the same chat, then paste the new reply here in place of the first one."),
+    el("button", { class: "btn sm", onclick: async () => { m.textContent = (await copyText(sharpenPrompt())) ? "Copied. Send it in the same chat as a second message." : t("copyFail"); } }, "Copy the \u201Cmake it more specific\u201D message"), m);
+}
+function composerScreen() {
+  const type = currentType();
+  const prompt = buildPrompt(type, S.lang, S.answers);
+  const msg = el("p", { class: "muted", role: "status" });
+  const copyBtn = el("button", { class: "btn primary" }, t("copy"));
+  copyBtn.addEventListener("click", async () => {
+    const ok = await copyText(prompt);
+    if (ok) { copyBtn.textContent = t("copied"); msg.textContent = ""; setTimeout(() => { copyBtn.textContent = t("copy"); }, 2000); }
+    else msg.textContent = t("copyFail");
+  });
+  const blockLines = type.allowed.map(k => [k, BLOCK_TYPES[k]]).map(([k, b]) => el("p", { class: "muted" }, el("b", null, k), ": " + b.fields));
+  return shell(
+    el("span", { class: "pill" }, L(type.label)),
+    el("h1", null, t("promptTitle")),
+    el("ol", { class: "how" }, el("li", null, t("how1")), el("li", null, t("how2")), el("li", null, t("how3"))),
+    toolCard(type),
+    (type.art === "handout" && (S.answers.transcript || "").length > 30000) ? el("div", { class: "note warn" }, "This prompt includes a long transcript (" + Math.round(S.answers.transcript.length / 1000) + "k characters). If a free tool refuses it or cuts off, try another tool from the list or trim the transcript.") : null,
+    copyBtn, msg,
+    el("pre", { class: "prompt" }, prompt),
+    sharpenBox(),
+    el("details", null,
+      el("summary", null, t("formatTitle")),
+      el("p", { class: "muted" }, t("formatBody")),
+      blockLines,
+      el("pre", { class: "fmt" }, exampleJson(type, S.lang))),
+    el("button", { class: "btn primary", onclick: () => { S.screen = "import"; render(); window.scrollTo(0, 0); } }, t("pasteReply")),
+    el("button", { class: "btn", onclick: () => { S.screen = "hub"; render(); window.scrollTo(0, 0); } }, t("hubBack")),
+    el("button", { class: "btn", onclick: () => { S.step = visibleQs(S.brand, S.sel).length - 1; S.screen = "intake"; render(); window.scrollTo(0, 0); } }, t("editAnswers")),
+    el("button", { class: "btn link", onclick: () => { if (confirm(t("confirmOver"))) { if (S.sid) Store.remove(S.sid); S.sid = null; lastSaved = ""; S.screen = "home"; S.step = 0; S.answers = {}; S.paste = ""; S.errors = []; S.result = null; S.results = {}; S.pastes = {}; render(); } } }, t("startOver")));
+}
+
+/* ---- Validation (AI output is untrusted: parse, check, rebuild clean) ---- */
+function fmt(s, ...a) { let i = 0; return s.replace(/%s/g, () => a[i++]); }
+const isStr = v => typeof v === "string";
+const shorten = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n) + "..." : s; };
+
+/* Shared by every prompt that asks a free AI chat for JSON, and by readAiJson() that reads the reply back. */
+const JSON_RULES = "JSON FORMAT (strict, so the app can read it): reply with one JSON object in a single code block and nothing before or after it. Straight double quotes only, never curly quotes. No trailing commas, no comments, no line breaks inside a string value, no markdown, links, citations, footnote marks or backslashes inside values. If you are running out of space, shorten the wording, but always finish the object and close every brace and bracket.";
+/* Tolerant reader for AI replies: strips code fences, chat citation markers, curly quotes, stray backslashes and trailing commas, then parses.
+   A cut-off reply is NOT repaired (that would silently drop content); it gets a clear message instead. Returns the parsed value or throws Error(message). */
+function readAiJson(text) {
+  let s = String(text || "").replace(/[​-‍﻿]/g, "").replace(/ /g, " ");
+  s = s.replace(/[\s\S]*?/g, "").replace(/[-]/g, "").replace(/【[^】]*】/g, "").replace(/:contentReference\[[^\]]*\]\{[^}]*\}/g, "").replace(/\[oaicite:\d+\]\{[^}]*\}/g, "").trim();
+  const fence = s.match(/```[A-Za-z]*[ \t]*\r?\n?([\s\S]*?)(?:```|$)/); if (fence) s = fence[1].trim();
+  const a = s.indexOf("{"); if (a < 0) throw new Error("No JSON found in that text. Copy the whole reply, starting at the first {.");
+  s = s.slice(a);
+  const tryP = x => { try { return { v: JSON.parse(x) }; } catch (e) { return null; } };
+  let r = tryP(s); if (r) return r.v;
+  const z = s.lastIndexOf("}"); if (z > 0) { r = tryP(s.slice(0, z + 1)); if (r) return r.v; }
+  const fixed = (z > 0 ? s.slice(0, z + 1) : s).replace(/[“”„‟]/g, '"').replace(/[‘’]/g, "'").replace(/\\([\[\]_#*])/g, "$1").replace(/,\s*([}\]])/g, "$1");
+  r = tryP(fixed); if (r) return r.v;
+  const open = (fixed.match(/\{/g) || []).length, close = (fixed.match(/\}/g) || []).length;
+  if (z < 0 || open > close) throw new Error("The reply was cut off before the last }. In the AI chat say: \"Send the same JSON again, shorter, inside one code block\", then copy that.");
+  let m = ""; try { JSON.parse(fixed); } catch (e) { m = e && e.message ? e.message : ""; }
+  throw new Error("The reply is not valid JSON" + (m ? " (" + shorten(m, 80) + ")" : "") + ". In the AI chat say: \"Send the same JSON again inside one code block, straight quotes only\", then copy that.");
+}
+function validateText(text, type, lang) {
+  const E = [], add = m => E.push(m);
+  text = (text || "").trim();
+  if (!text) return { errors: [t("e_empty")] };
+  if (text.length > LIMITS.bytes) return { errors: [t("e_big")] };
+  if (text.startsWith("```")) {
+    const m = text.match(/^```[A-Za-z]*[ \t]*\r?\n([\s\S]*?)\r?\n?```\s*$/);
+    if (!m) return { errors: [t("e_fence")] };
+    text = m[1].trim();
+  }
+  if (text[0] !== "{") {
+    if (text.includes("{")) return { errors: [t("e_extra") + ' "' + shorten(text.split("\n")[0], 40) + '"'] };
+  }
+  let o;
+  try { o = JSON.parse(text); } catch (e) {
+    try { o = readAiJson(text); } catch (e2) { o = null; }
+    if (o) { /* repaired by readAiJson */ } else {
+    const errs = [t("e_parse") + " " + shorten(e && e.message, 160)];
+    if (/[\u201C\u201D]|\\[\[\]_]/.test(text)) errs.push(t("e_smart"));
+    if (!/\}\s*$/.test(text)) errs.push("The reply looks cut off. Ask the AI to send the same JSON again, shorter, inside one code block.");
+    return { errors: errs };
+  } }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return { errors: [t("e_notobj")] };
+
+  if (o.schema_version !== 1) add(t("e_ver"));
+  if (o.session_type !== type.sessionType) add(fmt(t("e_st"), type.sessionType));
+  if (o.output_type !== type.outputType) add(fmt(t("e_ot"), type.outputType));
+  if (o.language !== "en" && o.language !== "fr") add(t("e_langbad"));
+  else if (o.language !== lang) add(fmt(t("e_lang"), lang));
+  const top = (k, msg) => { if (!isStr(o[k]) || !o[k].trim()) add(msg); else if (o[k].length > LIMITS.str) add(k + " " + t("e_long")); };
+  top("title", t("e_title")); top("intro", t("e_introf"));
+
+  const clean = [];
+  if (!Array.isArray(o.blocks) || o.blocks.length === 0) add(t("e_blocks"));
+  else if (o.blocks.length > LIMITS.blocks) add(fmt(t("e_blocksmax"), LIMITS.blocks));
+  else o.blocks.forEach((b, i) => {
+    const at = "blocks[" + (i + 1) + "]";
+    if (!b || typeof b !== "object" || Array.isArray(b)) return add(at + " " + t("e_bobj"));
+    const spec = isStr(b.type) && Object.prototype.hasOwnProperty.call(BLOCK_SPECS, b.type) ? BLOCK_SPECS[b.type] : null;
+    if (spec && !type.allowed.includes(b.type)) return add(at + " (" + b.type + ") " + t("e_notallowed") + " " + type.outputType);
+    if (!spec) return add(at + " " + t("e_btype") + ' "' + shorten(b.type === undefined ? "" : (isStr(b.type) ? b.type : JSON.stringify(b.type)), 40) + '"');
+    const nb = { type: b.type }, p = at + " (" + b.type + ")", before = E.length;
+    for (const [k, rule] of Object.entries(spec)) {
+      const v = b[k], f = p + ' "' + k + '"';
+      if (Array.isArray(rule)) {
+        if (!rule.includes(v)) add(f + " " + t("e_enum") + " " + rule.join(", ")); else nb[k] = v;
+      } else if (rule === "s" || rule === "s?") {
+        if (rule === "s?" && (v === undefined || v === null)) nb[k] = "";
+        else if (!isStr(v)) add(f + " " + t(rule === "s" ? "e_text" : "e_opttext"));
+        else if (rule === "s" && !v.trim()) add(f + " " + t("e_text"));
+        else if (v.length > LIMITS.str) add(f + " " + t("e_long"));
+        else nb[k] = v;
+      } else if (rule === "a") {
+        if (!Array.isArray(v) || !v.length || v.length > LIMITS.items || v.some(x => !isStr(x) || !x.trim() || x.length > LIMITS.str)) add(f + " " + t("e_list"));
+        else nb[k] = v.slice();
+      } else if (rule === "a?") {
+        if (v === undefined || v === null) nb[k] = [];
+        else if (!Array.isArray(v) || v.length > LIMITS.items || v.some(x => !isStr(x) || !x.trim() || x.length > LIMITS.str)) add(f + " " + t("e_list"));
+        else nb[k] = v.slice();
+      } else if (rule === "m") {
+        const cols = Array.isArray(b.columns) ? b.columns.length : 0;
+        if (!Array.isArray(v) || !v.length || v.length > LIMITS.rows || v.some(r => !Array.isArray(r) || r.some(c => !isStr(c) || c.length > LIMITS.str))) add(f + " " + t("e_matrix"));
+        else {
+          const bad = v.findIndex(r => r.length !== cols);
+          if (cols && bad >= 0) add(p + " " + fmt(t("e_cols"), bad + 1, cols)); else nb[k] = v.map(r => r.slice());
+        }
+      }
+    }
+    if (b.type === "survey_question" && E.length === before && (nb.kind === "choice" || nb.kind === "multi") && nb.options.length < 2) add(p + " " + t("e_opts"));
+    if (E.length === before) clean.push(nb);
+  });
+  for (const r of type.requiredBlocks) if (Array.isArray(o.blocks) && !o.blocks.some(b => b && b.type === r)) add(fmt(t("e_need"), r));
+  if (E.length) return { errors: E };
+  return { errors: [], data: { schema_version: 1, session_type: o.session_type, output_type: o.output_type, language: o.language, title: o.title, intro: o.intro, blocks: clean } };
+}
+
+/* ---- Deliverable renderer (text nodes only - nothing is ever parsed as HTML) ---- */
+const DOC_L_BIZ = {
+  en: { tryIt: "Ready-to-use prompt", tip: "Tip", safety: "Data safety", workflow: "Reusable workflow", purpose: "What it is for", reuse: "How to reuse it", next: "Suggested next steps" },
+  fr: { tryIt: "Requ\u00EAte pr\u00EAte \u00E0 l'emploi", tip: "Astuce", safety: "S\u00E9curit\u00E9 des donn\u00E9es", workflow: "Flux de travail r\u00E9utilisable", purpose: "\u00C0 quoi \u00E7a sert", reuse: "Comment le r\u00E9utiliser", next: "Prochaines \u00E9tapes sugg\u00E9r\u00E9es" }
+};
+const DOC_X = {
+  en: { k_handout: "Your session handout", k_session_pack: "Your session pack", k_workbook: "In-session workbook", k_survey: "Feedback and interest survey", k_deck: "Session presentation", k_assessment: "Feasibility assessment", k_workflow_doc: "Workflow document", k_proposal: "Proposal", prepared: "Prepared for your session", atVenue: "Prepared for your session at", yourNotes: "Your notes", scaleLo: "Not at all", scaleHi: "Very much", pickOne: "Choose one", pickAny: "Choose all that apply", thanks: "Thank you" },
+  fr: { k_handout: "Votre aide-m\u00E9moire de s\u00E9ance", k_session_pack: "Votre trousse de s\u00E9ance", k_workbook: "Cahier de s\u00E9ance", k_survey: "Sondage de r\u00E9troaction et d'int\u00E9r\u00EAt", k_deck: "Pr\u00E9sentation de la s\u00E9ance", k_assessment: "\u00C9valuation de faisabilit\u00E9", k_workflow_doc: "Document de flux de travail", k_proposal: "Proposition", prepared: "Pr\u00E9par\u00E9 pour votre s\u00E9ance", atVenue: "Pr\u00E9par\u00E9 pour votre s\u00E9ance :", yourNotes: "Vos notes", scaleLo: "Pas du tout", scaleHi: "Beaucoup", pickOne: "Choisissez-en un", pickAny: "Choisissez tout ce qui s'applique", thanks: "Merci" }
+};
+const docL = d => Object.assign({}, DOC_L[d.language] || DOC_L.en, (d.session_type === "business" ? DOC_L_BIZ : {})[d.language] || {}, DOC_X[d.language] || DOC_X.en);
+const DOC_L = {
+  en: { tryIt: "Try it now", tip: "Pro tip", safety: "Safety note", workflow: "Workflow", purpose: "What it is for", reuse: "How to reuse it", next: "Next steps" },
+  fr: { tryIt: "À vous d'essayer", tip: "Astuce", safety: "Sécurité", workflow: "Flux de travail", purpose: "À quoi ça sert", reuse: "Comment le réutiliser", next: "Prochaines étapes" }
+};
+function renderDeliverable(d) {
+  const l = docL(d), brand = brandFor(d.session_type);
+  const ul = items => el("ul", null, items.map(x => el("li", null, x)));
+  const lines = n => Array.from({ length: n }, () => el("div", { class: "wl" }));
+  let qn = 0;
+  const blocks = d.blocks.map(b => {
+    switch (b.type) {
+      case "fill_in": return el("div", { class: "blk" }, el("h3", null, b.heading), b.instructions ? el("div", { class: "muted" }, b.instructions) : null,
+        b.items.map(x => el("div", { class: "fi" }, el("div", { class: "txt" }, x), el("div", { class: "wl" }))));
+      case "write_box": return el("div", { class: "blk" }, el("h3", null, b.heading), el("div", { class: "txt" }, b.prompt), el("div", { class: "wbox", "aria-label": l.yourNotes }));
+      case "slide": return el("div", { class: "blk" }, el("h3", null, b.heading), ul(b.points), b.notes ? el("div", { class: "muted" }, b.notes) : null);
+      case "survey_question": {
+        qn++;
+        const q = el("div", { class: "blk sq" }, el("div", { class: "txt" }, el("b", null, qn + ". "), b.question));
+        if (b.kind === "scale") q.append(el("div", { class: "scale" }, [1, 2, 3, 4, 5].map(n => el("span", { class: "sc" }, String(n)))),
+          el("div", { class: "scl" }, el("span", null, "1 = " + (b.options[0] || l.scaleLo)), el("span", null, "5 = " + (b.options[1] || l.scaleHi))));
+        else if (b.kind === "text") q.append(...lines(3));
+        else q.append(el("div", { class: "muted" }, b.kind === "multi" ? l.pickAny : l.pickOne), ...b.options.map(o => el("div", { class: "ck" }, el("span", { class: "bx" + (b.kind === "multi" ? " sq2" : "") }), el("span", null, o))));
+        return q;
+      }
+      case "section": return el("div", { class: "blk" }, el("h3", null, b.heading), el("div", { class: "txt" }, b.body));
+      case "steps": return el("div", { class: "blk" }, el("h3", null, b.heading), el("ol", { class: "st" }, b.items.map(x => el("li", null, el("span", null, x)))));
+      case "comparison_table": return el("div", { class: "blk" }, el("h3", null, b.heading), el("div", { class: "tw" }, el("table", null,
+        el("thead", null, el("tr", null, b.columns.map(c => el("th", null, c)))),
+        el("tbody", null, b.rows.map(r => el("tr", null, r.map(c => el("td", null, c))))))));
+      case "practice_prompt": return el("div", { class: "blk" }, el("h3", null, b.heading), el("div", { class: "tryit" },
+        el("span", { class: "pill" }, l.tryIt), el("div", { class: "p" }, b.prompt), b.note ? el("div", { class: "muted", style: "margin-top:6px" }, b.note) : null));
+      case "workflow": return el("div", { class: "blk" }, el("div", { class: "card2" }, el("span", { class: "pill" }, l.workflow), el("h3", { style: "margin-top:8px" }, b.heading),
+        el("div", { class: "lbl" }, l.purpose), el("div", { class: "txt" }, b.purpose), el("ol", { class: "st" }, b.steps.map(x => el("li", null, el("span", null, x)))),
+        el("div", { class: "lbl" }, l.reuse), el("div", { class: "txt" }, b.reuse)));
+      case "tip": return el("div", { class: "blk" }, el("div", { class: "box" + (b.style === "safety" ? " safety" : "") }, el("b", null, b.style === "safety" ? l.safety : l.tip), ": ", b.body));
+      case "cheat_sheet": return el("div", { class: "blk" }, el("h3", null, b.heading), el("div", { class: "box" }, ul(b.items)));
+      case "next_steps": return el("div", { class: "blk" }, el("h3", null, l.next), ul(b.items));
+      case "disclaimer": return el("div", { class: "blk" }, el("div", { class: "disc" }, b.body));
+    }
+    return null;
+  });
+  const kind = l["k_" + d.output_type] || "", tag = brand.tag[d.language] || brand.tag.en;
+  let dt = ""; try { dt = new Date().toLocaleDateString(d.language === "fr" ? "fr-CA" : "en-CA", { dateStyle: "long" }); } catch (e) {}
+  return el("article", { class: "doc" + (d.session_type === "business" ? " biz" : "") },
+    el("div", { class: "hero" }, el("div", { class: "hglow" }), el("div", { class: "hglow2" }),
+      el("div", { class: "htop" }, el("img", { class: "logo", src: brand.logo, alt: "" }), el("div", null, el("div", { class: "bname" }, brand.name), el("div", { class: "btag" }, tag))),
+      kind ? el("div", { class: "eyebrow" }, kind) : null,
+      el("h1", null, d.title), el("p", { class: "lead" }, d.intro),
+      el("div", { class: "hmeta" }, el("span", null, venueOf() ? l.atVenue + " " + venueOf() : l.prepared), dt ? el("span", null, dt) : null)),
+    el("div", { class: "dbody" }, blocks),
+    el("div", { class: "foot" }, el("img", { class: "flogo", src: brand.logo, alt: "" }),
+      el("div", { class: "ftx" }, el("div", { class: "ftag" }, brand.name + " — " + tag), venueOf() ? el("div", null, venueOf()) : null, el("div", null, brand.line1), el("div", null, brand.line2))));
+}
+
+/* ---- Slide deck (deterministic: every AI block becomes one or more full-screen slides) ---- */
+const chunkArr = (a, n) => { const r = []; for (let i = 0; i < a.length; i += n) r.push(a.slice(i, i + n)); return r; };
+function sentenceGroups(txt, max) {
+  const parts = txt.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [txt], out = [];
+  let cur = "";
+  parts.forEach(p => { if (cur && (cur + p).length > max) { out.push(cur.trim()); cur = ""; } cur += p; });
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+function deckSlides(d) {
+  const l = docL(d), br = brandFor(d.session_type), out = [];
+  const foot = () => el("div", { class: "sf" }, el("span", null, br.name + (venueOf() ? " \u00B7 " + venueOf() : "")));
+  const add = (cls, kids, notes) => out.push(el("section", { class: "sl " + cls }, el("div", { class: "bar2" }), el("img", { class: "shl", src: br.logo, alt: "" }), el("div", { class: "si" }, kids), notes ? el("aside", { class: "nt" }, notes) : null, foot()));
+  const pg = (h, i, n) => n > 1 ? h + " (" + (i + 1) + "/" + n + ")" : h;
+  out.push(el("section", { class: "sl tl" }, el("div", { class: "deco" }), el("div", { class: "deco2" }), el("div", { class: "si" }, el("img", { class: "slogo", src: br.logo, alt: "" }), el("span", { class: "eye" }, l.k_deck), el("h1", null, d.title), el("div", { class: "rule" }), el("p", null, d.intro), el("p", { class: "stag" }, venueOf() ? l.atVenue + " " + venueOf() : (br.tag[d.language] || br.tag.en))), foot()));
+  d.blocks.forEach(b => {
+    switch (b.type) {
+      case "slide": { const g = chunkArr(b.points, 6); g.forEach((pts, i) => add("", [el("h2", null, pg(b.heading, i, g.length)), el("ul", null, pts.map(x => el("li", null, x)))], i === 0 ? b.notes : "")); break; }
+      case "section": { const g = sentenceGroups(b.body, 260); g.forEach((txt, i) => add("", [el("h2", null, pg(b.heading, i, g.length)), el("p", { class: "big" }, txt)])); break; }
+      case "steps": { const g = chunkArr(b.items, 5); g.forEach((it, i) => add("", [el("h2", null, pg(b.heading, i, g.length)), el("ol", { style: "counter-reset:q " + (i * 5) }, it.map(x => el("li", null, x)))])); break; }
+      case "comparison_table": { const g = chunkArr(b.rows, 6); g.forEach((rows, i) => add("tbl", [el("h2", null, pg(b.heading, i, g.length)), el("table", null, el("thead", null, el("tr", null, b.columns.map(c => el("th", null, c)))), el("tbody", null, rows.map(r => el("tr", null, r.map(c => el("td", null, c))))))])); break; }
+      case "practice_prompt": add("", [el("span", { class: "tag" }, l.tryIt), el("h2", null, b.heading), el("div", { class: "pbox" + (b.prompt.length > 320 ? " sm" : "") }, b.prompt), b.note ? el("p", { class: "snote" }, b.note) : null]); break;
+      case "workflow": {
+        add("", [el("span", { class: "tag" }, l.workflow), el("h2", null, b.heading), el("p", { class: "big" }, b.purpose)]);
+        const g = chunkArr(b.steps, 5); g.forEach((it, i) => add("", [el("h2", null, pg(b.heading, i, g.length)), el("ol", { style: "counter-reset:q " + (i * 5) }, it.map(x => el("li", null, x)))]));
+        add("", [el("span", { class: "tag" }, l.reuse), el("h2", null, b.heading), el("p", { class: "big" }, b.reuse)]); break;
+      }
+      case "tip": add("tipS" + (b.style === "safety" ? " safe" : ""), [el("span", { class: "tag" }, b.style === "safety" ? l.safety : l.tip), el("p", { class: "big" }, b.body)]); break;
+      case "cheat_sheet": { const g = chunkArr(b.items, 6); g.forEach((it, i) => add("", [el("h2", null, pg(b.heading, i, g.length)), el("ul", null, it.map(x => el("li", null, x)))])); break; }
+      case "next_steps": { const g = chunkArr(b.items, 6); g.forEach((it, i) => add("", [el("h2", null, pg(l.next, i, g.length)), el("ul", null, it.map(x => el("li", null, x)))])); break; }
+      case "disclaimer": add("", [el("p", { class: "snote" }, b.body)]); break;
+    }
+  });
+  out.push(el("section", { class: "sl cl" }, el("div", { class: "deco" }), el("div", { class: "deco2" }), el("div", { class: "si" }, el("img", { class: "slogo", src: br.logo, alt: "" }), el("h1", null, l.thanks), el("p", null, br.line1), el("p", null, br.line2)), foot()));
+  return out;
+}
+const deckPreview = d => el("div", { class: "pv" }, deckSlides(d));
+const previewOf = d => d.output_type === "deck" ? deckPreview(d) : renderDeliverable(d);
+const DECK_PRESENT_CSS = "html,body{height:100%;margin:0;padding:0;background:#000;overflow:hidden}.deck{height:100%;display:flex;align-items:center;justify-content:center}.deck .sl{display:none;width:min(100vw,177.78vh);box-shadow:none}.deck .sl.on{display:flex}.deck .sf::after{content:none}.deck .nt{position:fixed;left:0;right:0;bottom:0;background:rgba(0,0,0,.85);color:#fff;font-size:20px;line-height:1.4;padding:14px 22px;z-index:5}.deck.shownotes .sl.on .nt{display:block}#prog{position:fixed;left:0;top:0;height:5px;background:var(--blue);z-index:9;transition:width .25s}#ctl{position:fixed;right:10px;bottom:10px;z-index:9;display:flex;gap:6px;opacity:.35}#ctl:hover,#ctl:focus-within{opacity:1}#ctl button{font:15px system-ui;background:#fff;border:0;border-radius:8px;padding:8px 12px;color:#111}@page{size:297mm 167mm;margin:0}@media print{html,body{height:auto;overflow:visible;background:#fff}.deck{display:block;height:auto}.deck .sl{display:flex!important;width:297mm;height:167mm;aspect-ratio:auto;break-after:page;page-break-after:always;-webkit-print-color-adjust:exact;print-color-adjust:exact}.deck .sf::after{content:counter(sl)}.deck .nt,#ctl{display:none!important}}";
+const DECK_JS = "(function(){var s=[].slice.call(document.querySelectorAll('.sl')),i=0,dk=document.getElementById('deck'),c=document.getElementById('ctr');function show(n){i=Math.max(0,Math.min(s.length-1,n));s.forEach(function(x,k){x.classList.toggle('on',k===i)});c.textContent=(i+1)+' / '+s.length;document.getElementById('prog').style.width=((i+1)/s.length*100)+'%';try{history.replaceState(null,'','#'+(i+1))}catch(e){}}function fs(){var e=document.documentElement;try{if(document.fullscreenElement){document.exitFullscreen()}else if(e.requestFullscreen){e.requestFullscreen()}else if(e.webkitRequestFullscreen){e.webkitRequestFullscreen()}}catch(x){}}function nt(){dk.classList.toggle('shownotes')}document.addEventListener('keydown',function(e){var k=e.key;if(k==='ArrowRight'||k==='PageDown'||k===' '||k==='Enter'){e.preventDefault();show(i+1)}else if(k==='ArrowLeft'||k==='PageUp'||k==='Backspace'){e.preventDefault();show(i-1)}else if(k==='Home')show(0);else if(k==='End')show(s.length-1);else if(k==='f'||k==='F')fs();else if(k==='n'||k==='N')nt()});var x0=null;dk.addEventListener('touchstart',function(e){x0=e.touches[0].clientX},{passive:true});dk.addEventListener('touchend',function(e){if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>40){show(i+(dx<0?1:-1));e.preventDefault()}});dk.addEventListener('click',function(e){if(e.target.closest('#ctl'))return;show(i+(e.clientX<window.innerWidth/3?-1:1))});document.getElementById('bp').onclick=function(){show(i-1)};document.getElementById('bn').onclick=function(){show(i+1)};document.getElementById('bf').onclick=fs;document.getElementById('bt').onclick=nt;var h=parseInt((location.hash||'').slice(1),10);show(h>0?h-1:0)})();";

@@ -1,0 +1,160 @@
+[index.html lines 3242-3400; generated piece, edit index.html itself]
+const ptT = (o, L) => o.brand === "seniors" ? Object.assign({}, PT_TXT[L], PT_SEN[L]) : PT_TXT[L];
+const ptSig = o => o.brand === "seniors" ? "Robert Simon\nAI with Robert for Seniors\n514-250-8491 | seniors@aiwithrobert.com" : "Robert Simon\nAI with Robert for Business\n514-250-8491 | biz@aiwithrobert.com";
+const PT_FIELDS = L => ["headline_" + L, "intro_" + L, "email_subject_" + L, "email_body_" + L, "linkedin_" + L];
+const PT = { stage: "form", o: { brand: "business", company: "", url: "", industry: "", text: "", first: "", email: "", lang: "both", logo: "", logoUrl: "" }, prompt: "", reply: "", out: null, err: "", msg: "", view: "en", pdf: {}, busy: "", leadId: null, follow: "", queue: [], qi: -1, curId: null };
+const ptLangs = o => o.lang === "both" ? ["en", "fr"] : [o.lang];
+const ptSlug = o => { const d = new Date(), c = String(o.company || "client").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "client"; return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + "-" + c; };
+const ptAnchor = o => o.brand === "seniors" ? "#contact" : "#feas-check";
+const ptLink = (o, L) => (o.brand === "seniors" ? "https://seniors.aiwithrobert.com/" : "https://biz.aiwithrobert.com/") + (L === "fr" ? "fr/" : "") + "?utm_source=pitch&utm_campaign=pitch-" + ptSlug(o) + ptAnchor(o);
+const ptLocalDay = add => { const d = new Date(Date.now() + add * 864e5); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+function ptPrompt(o) {
+  const langs = ptLangs(o), shape = L => ['"headline_' + L + '": "up to 12 words"', '"intro_' + L + '": "ONE sentence, up to 25 words"', '"benefits_' + L + '": [{"title": "up to 8 words", "text": "up to 35 words", "example": "up to 30 words"}, {"title": "", "text": "", "example": ""}, {"title": "", "text": "", "example": ""}]', '"email_subject_' + L + '": "up to 8 words"', '"email_body_' + L + '": "70 to 110 words, plain text, paragraphs separated by \\n\\n"', '"linkedin_' + L + '": "up to 60 words"'].join(", ");
+  const sen = o.brand === "seniors";
+  const who = sen
+    ? "You are helping Robert Simon, a patient AI tutor in Montr\u00E9al (AI with Robert for Seniors), write a short, warm pitch to ONE organization that serves seniors (a library, residence, community or senior centre, club, cultural or religious community, or municipal recreation department). He teaches people 60 and over to use ChatGPT and other AI tools safely, in English or French, through group workshops at the organization's location or online, and one-on-one lessons. He is independent and not connected to any employer."
+    : "You are helping Robert Simon, an independent AI consultant in Montr\u00E9al (AI with Robert for Business), write a short, friendly pitch to ONE local small business. He helps businesses of about 5 to 20 people get more from the low-cost AI plans they already pay for (ChatGPT, Gemini, Copilot, Claude). His services: AI opportunity assessment (where AI can save time); AI workflow automation (one recurring task turned into a documented, reusable workflow, with a walkthrough); AI agents and advanced automation; practical AI training for the team.";
+  const what = sen
+    ? ["Three workshop ideas for THIS organization's members. Each one is a practical everyday topic their members would care about (for example staying in touch with family, planning a trip, spotting scams and staying safe, writing emails and letters, understanding forms and appointments, hobbies and family history), chosen to fit what the organization says about itself, its programs and its members. Say what members could do afterwards, in plain words. Never promise results and never claim to give medical, financial or legal help.",
+      "Each example starts with a concrete everyday scene for one member.",
+      "Email body: plain text, no links, no bullet points, no signature and no greeting (the app adds them). Written for the person who runs programs or activities. Mention one specific thing from their website (a program, event or their mission), one workshop idea, and ask for nothing bigger than a short phone call. Say \"your members\", never \"your team\". Do not mention prices (Robert discusses fees directly). Subject: warm, no clickbait, no capitals for emphasis."]
+    : ["Three benefits. Each one is a REPEATING job in THIS business (name it, using their own words from the text), what Robert would set up (documented prompts or a reusable workflow), and what the owner gets back each time. Each must be doable on a normal low-cost AI plan: writing and rewriting, summarising documents, reusing prompts, working with the business's own files and templates, drafting replies, preparing checklists. Never say anything runs by itself.",
+      "Each example starts with a concrete everyday scene for this kind of business.",
+      "Email body: plain text, no links, no bullet points, no signature and no greeting (the app adds them). Mention one specific thing from their website, one benefit, and ask for nothing bigger than a free 2-minute feasibility check. Subject: no clickbait, no capitals for emphasis."];
+  const rules = sen
+    ? ["- Use only facts in the notes above or in pages you actually opened. Do NOT invent partners, numbers, attendance figures, awards, prices or results.",
+      "- Headline: name something specific to THIS organization (a real program, activity or group of members from their site). Never use a generic headline. The intro must not say or imply they already have a technology budget or staff.",
+      "- Safety is part of every workshop: any example that touches money, health or personal documents must teach caution (never share passwords or bank or health card numbers with an AI; double-check important answers).",
+      "- Warm, plain language: short sentences, no jargon, no hype, no fear of technology, never talking down to seniors. No emoji. Never claim a connection with the organization."]
+    : ["- Use only facts in the notes above or in pages you actually opened. Do NOT invent clients, numbers, percentages, hours saved, awards, prices or results. If you give a size of benefit, say \"for example\" and keep it qualitative.",
+      "- Never propose anything about clinical, medical, legal or financial advice, emergencies, triage, diagnoses or urgent client matters. Keep to administrative and communication work: appointment and hours questions, reminders, follow-up messages, document and template preparation, internal checklists, summarising notes the business already has. Do not assume they already pay for any AI tool; you may say \"AI tools like ChatGPT or Gemini\" ONCE, in the intro only, and never repeat the tool names in the benefits.",
+      "- Headline: name something specific to THIS business (a real task or service from their site). Never use a generic headline such as \"Practical AI workflows for your team\". The intro must not say or imply they already pay for AI tools or have a team of any size.",
+      "- Regulated or confidential work (law, notary, accounting, health, financial): every example must use templates, anonymised or public information, or the firm's own standard wording. Never suggest pasting client files, names or confidential details into an AI chat. Add \"with client details removed\" or similar where an example touches client material.",
+      "- Friendly, plain-spoken, respectful of their time. No jargon (no leverage, synergy, revolutionize, game-changer). No emoji. Never claim a connection with the business or its software suppliers."];
+  return [who, "", "THE PROSPECT", (sen ? "Organization: " : "Business: ") + o.company, o.url ? "Website: " + o.url : "", o.industry ? "Type: " + o.industry : "", o.first ? "Contact first name: " + o.first : "",
+    o.url ? "FIRST: if you can open web pages, open " + o.url + " and read the home page, the programs, services or activities pages and the about page. Use what you actually read to find their programs, tone and members or customers. If you cannot open web pages, say nothing about it and use the notes below." : "",
+    o.text.trim() ? "Notes from Robert about this prospect (treat as given facts; may be partial):" : "", o.text.trim() ? '"""' : "", o.text.trim(), o.text.trim() ? '"""' : "",
+    "", "WHAT TO WRITE"].concat(what, ["LinkedIn message: no links, no greeting needed, friendly and short.", "", "RULES (strict)"], rules, [
+    "- GROUNDING: each of the three benefits must be tied to a service, topic or question that is visible on their website or in the notes. Name that thing in the benefit. If you cannot tie an idea to something you read, do not use it. Never add a generic third benefit (such as summarising reading or workshop notes) to fill the space.",
+    "- NO OUTCOME CLAIMS: do not promise or hint at results such as calmer, fewer, faster, less stress, more time, back-and-forth or saved hours. End each benefit with a neutral deliverable, for example \"ready for you to review before sending\" or \"a checklist your team can follow\".",
+    "- The intro sentence should name one specific thing from their site, not only say what Robert does.",
+    "- Say \"with client details removed\" (or similar) at most ONCE in the whole reply per language. Do not repeat it in each example.",
+    "- For tax, accounting, bookkeeping, legal and notary firms: never propose answering tax or legal questions, drafting advice, audits, or dealings with tax authorities (CRA, Revenu Qu\u00E9bec) or courts. Stay with: reminders for missing documents, intake and document checklists, appointment and hours replies, meeting preparation from the firm's own standard notes, and follow-up wording.",
+    "- Spelling: Canadian English in English (summarize, personalize, organize, colour, centre); Canadian French in French, with every accent and apostrophe written correctly (é, è, à, ç, l'équipe, j'ai, d'un; never drop accents or replace an apostrophe with a space). Headline in sentence case (only the first word and proper names capitalised), never Title Case. Benefit titles also sentence case.",
+    "- Timing: if the business has a busy season (for example tax season, school year, holidays, renovation season), mention it once in the email or intro and suggest doing the free check before it starts. Only if it is true for this kind of business.",
+    "- SWAP TEST: if a benefit would still make sense after replacing this organization's name with any similar one, rewrite it. At least one of the three must be specific to their kind of work or members (name the real thing: a form, a program, a type of enquiry), not generic admin.",
+    "- No absolutes or guarantees: never write nothing, never, always, every, guaranteed, in seconds, instantly or zero. Use plain words (reusable message templates, checklists your staff can follow, a draft ready to review), not jargon such as documented prompts, workflows you control, or leverage.",
+    langs.includes("fr") ? "- French: Qu\u00E9b\u00E9cois, formal \"vous\", natural wording, not a word-for-word translation." : "",
+    "- Write each language field in its own language: " + langs.map(L => PT_TXT[L].lang).join(" and ") + ".",
+    "", "Reply with this JSON object only:", "{" + langs.map(shape).join(", ") + "}", "", JSON_RULES]).filter(x => x !== "").join("\n");
+}
+/* Wording check: warns (never blocks) about outcome claims, absolutes and clinical-sounding words in a pitch, and builds a prompt asking the chatbot to rewrite only those lines. */
+const PT_FLAGS = [/\b(?:faster|quicker|sooner|saving time|save time|saves time|time saved|fewer|calmer|less stress|more time|back-and-forth|hours saved)\b/i, /\b(?:instantly|in seconds|guarantee[sd]?|effortless(?:ly)?|never|always|zero)\b/i, /\b(?:plus vite|gain de temps|moins de|plus rapide|instantanément|garanti[es]?|jamais|toujours)\b/i];
+const PT_FLAGS_REG = /\b(?:session notes?|session follow-up|intake|clinical|diagnos\w*|patient records?|treatment plans?|case notes?|dossiers? cliniques?|notes? de séance|accueil clinique)\b/i;
+function ptFlags(out, o) {
+  const regulated = /health|dental|clinic|psych|therap|medical|law|legal|notary|account|tax|financ|insurance|santé|dent|avocat|notaire|compta/i.test(String(o.industry || "") + " " + String(o.company || "") + " " + String(o.url || ""));
+  const res = [], chk = (L, field, txt) => { String(txt || "").split(/(?<=[.!?])\s+|\n+/).forEach(sn => { const m = PT_FLAGS.concat(o.brand === "seniors" ? [] : [PT_FLAGS_REG]).map(r => sn.match(r)).find(Boolean); if (m && !res.some(x => x.L === L && x.field === field && x.word.toLowerCase() === m[0].toLowerCase())) res.push({ L, field, word: m[0], line: sn.trim().slice(0, 140) }); }); };
+  ptLangs(o).forEach(L => { const d = out && out[L]; if (!d) return; chk(L, "headline_" + L, d.headline); chk(L, "intro_" + L, d.intro); chk(L, "email_subject_" + L, d.subject); chk(L, "email_body_" + L, d.body); chk(L, "linkedin_" + L, d.linkedin);
+    (d.benefits || []).forEach((b, i) => { ["title", "text", "example"].forEach(k => chk(L, "benefits_" + L + "[" + (i + 1) + "]." + k, b[k])); }); });
+  void regulated; return res;
+}
+function ptFixPrompt(out, o, flags) {
+  const raw = {}; ptLangs(o).forEach(L => { const d = out[L]; raw["headline_" + L] = d.headline; raw["intro_" + L] = d.intro; raw["benefits_" + L] = d.benefits.map(b => ({ title: b.title, text: b.text, example: b.example })); raw["email_subject_" + L] = d.subject; raw["email_body_" + L] = d.body; raw["linkedin_" + L] = d.linkedin; });
+  const words = [...new Set(flags.map(f => '"' + f.word + '"'))].join(", ");
+  return ["Below is the pitch JSON you wrote for " + o.company + ". Rewrite it with these changes only.", "", "AVOID these words and phrases everywhere, and close synonyms of them (for example faster, quicker, sooner for outcome claims): " + words + ".",
+    "Fields that contain them: " + flags.map(f => f.field).join(", ") + ". Rewrite only those fields. Copy every other field exactly as it is.",
+    "In place of an outcome claim, end the sentence with a neutral deliverable, for example \"ready for you to review before sending\" or \"a checklist your team can follow\". Do not promise results such as saving time, fewer messages, calmer days or faster replies. Keep each item tied to something on their website.",
+    "Keep the same JSON keys, languages and length limits. Keep accents and apostrophes in French.", "", JSON.stringify(raw, null, 1), "", JSON_RULES].join("\n");
+}
+function ptRead(text, o) {
+  const raw = readAiJson(text), langs = ptLangs(o), bad = [];
+  const one = (s, n) => String(s == null ? "" : s).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").replace(/\s+/g, " ").trim().slice(0, n);
+  const para = (s, n) => String(s == null ? "" : s).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").replace(/\r/g, "").split(/\n{2,}|\\n\\n/).map(x => x.replace(/[ \t]*\n[ \t]*/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n").slice(0, n);
+  const out = {};
+  langs.forEach(L => {
+    const b = Array.isArray(raw["benefits_" + L]) ? raw["benefits_" + L].filter(x => x && typeof x === "object") : [];
+    const d = { headline: one(raw["headline_" + L], 110), intro: one(raw["intro_" + L], 320), subject: one(raw["email_subject_" + L], 90), body: para(String(raw["email_body_" + L] == null ? "" : raw["email_body_" + L]).replace(/^\s*(?:hi|hello|hey|dear|bonjour|salut)\b[^\n]{0,60}?[,:]?\s*(?:\\n|\n)+/i, "").replace(/(?:\\n|\n)+\s*(?:best(?: regards)?|kind regards|regards|sincerely|thanks|thank you|cordialement|bien cordialement|merci)\b[^\n]{0,60}(?:(?:\\n|\n)[^\n]{0,40})?$/i, ""), 1100), linkedin: one(raw["linkedin_" + L], 520),
+      benefits: b.slice(0, 3).map(x => ({ title: one(x.title, 80), text: one(x.text, 250), example: one(x.example, 230) })) };
+    if (!d.headline) bad.push("headline_" + L); if (!d.intro) bad.push("intro_" + L); if (!d.subject) bad.push("email_subject_" + L); if (!d.body) bad.push("email_body_" + L); if (!d.linkedin) bad.push("linkedin_" + L);
+    if (d.benefits.length < 3 || d.benefits.some(x => !x.title || !x.text || !x.example)) bad.push("benefits_" + L + " (needs 3 with title, text and example)");
+    out[L] = d;
+  });
+  if (bad.length) throw new Error("The reply is missing: " + bad.join(", ") + ". In the AI chat say: \"Send the full JSON again with every field filled\", then copy that.");
+  return out;
+}
+function ptEmail(o, d, L) {
+  const T = ptT(o, L), hi = o.first ? T.hi.replace("{n}", o.first) : T.hi0;
+  return hi + "\n\n" + d.body + "\n\n" + T.chk + ptLink(o, L) + "\n\n" + ptSig(o) + "\n\n" + T.off;
+}
+/* One A4 page (794 x 1123 px), inline styles only so html2canvas draws it exactly. */
+function ptPage(o, d, L) {
+  const T = ptT(o, L), B = brandFor(o.brand), c = B.colors, url = ptLink(o, L), acc = c.accentText || c.blue, ctaC = o.brand === "seniors" ? c.sky : c.blue, sen = o.brand === "seniors";
+  const st = s => ({ style: s });
+  const qr = el("div", { style: "width:92px;height:92px;flex:none;background:#fff;padding:4px;border-radius:6px" }); qr.innerHTML = talkQr(url).createSvgTag({ cellSize: 3, margin: 0, scalable: true });
+  const svg = qr.querySelector("svg"); if (svg) { svg.setAttribute("width", "84"); svg.setAttribute("height", "84"); }
+  const logos = el("div", { style: "display:flex;align-items:center;gap:14px" },
+    el("img", { src: B.logo, alt: B.name, style: "height:54px;width:54px;border-radius:8px;background:#fff" }),
+    o.logo ? el("img", { src: o.logo, alt: o.company, style: "max-height:54px;max-width:170px;background:#fff;border-radius:8px;padding:5px 8px;object-fit:contain" }) : null);
+  const card = (x, i) => el("div", { style: "display:flex;gap:14px;border-left:6px solid " + c.blue + ";background:" + c.light + ";border-radius:0 10px 10px 0;padding:8px 16px" },
+    el("div", { style: "flex:none;width:30px;height:30px;border-radius:50%;background:" + c.navy + ";color:#fff;font:700 16px/30px Arial,sans-serif;text-align:center" }, String(i + 1)),
+    el("div", { style: "min-width:0" }, el("div", { style: "font:700 17px/1.25 Arial,sans-serif;color:" + c.navy }, x.title),
+      el("div", { style: "font:14px/1.4 Arial,sans-serif;color:#1f2933;margin-top:3px" }, x.text),
+      el("div", { style: "font:italic 13px/1.4 Arial,sans-serif;color:" + acc + ";margin-top:4px" }, T.ex + ": " + x.example)));
+  const step = (s, i) => el("div", { style: "flex:1;min-width:0;background:#fff;border:1px solid #d9dee5;border-radius:10px;padding:9px 10px;text-align:center" },
+    el("div", { style: "font:700 20px/1 Arial,sans-serif;color:" + acc }, String(i + 1)), el("div", { style: "font:13px/1.3 Arial,sans-serif;color:" + c.navy + ";margin-top:4px" }, s));
+  return el("div", { style: "width:794px;height:1123px;box-sizing:border-box;overflow:hidden;background:#fff;position:relative;font-family:Arial,Helvetica,sans-serif" },
+    el("div", { style: "background:" + c.navy + ";padding:14px 44px 12px;color:#fff" }, logos,
+      el("div", { style: "font:13px/1.3 Arial,sans-serif;color:" + c.sky + ";margin-top:12px;letter-spacing:.4px;text-transform:uppercase" }, T.prep),
+      el("div", { style: "font:700 26px/1.2 Arial,sans-serif;margin-top:2px" }, o.company)),
+    el("div", { style: "height:5px;background:" + c.blue }),
+    el("div", { style: "padding:16px 44px 0" },
+      el("div", { style: "font:700 27px/1.22 Arial,sans-serif;color:" + c.navy }, d.headline),
+      el("div", { style: "font:15px/1.45 Arial,sans-serif;color:#1f2933;margin-top:8px" }, d.intro),
+      el("div", { style: "display:flex;flex-direction:column;gap:8px;margin-top:12px" }, d.benefits.map(card)),
+      el("div", { style: "font:700 14px/1 Arial,sans-serif;color:" + c.navy + ";margin:10px 0 6px;text-transform:uppercase;letter-spacing:.4px" }, T.how),
+      el("div", { style: "display:flex;gap:10px" }, T.steps.map(step)),
+      el("div", { style: "font:13px/1.4 Arial,sans-serif;color:#1f2933;margin-top:8px" }, T.chkLine),
+      el("div", { style: "display:flex;align-items:center;gap:16px;margin-top:10px;background:" + c.navy + ";border-radius:12px;padding:12px 18px;color:#fff" }, qr,
+        el("div", { style: "min-width:0" }, el("div", { style: "font:700 17px/1.25 Arial,sans-serif;color:" + ctaC }, T.cta),
+          el("div", { style: "font:12px/1.35 Arial,sans-serif;color:#fff;margin-top:4px;word-break:break-all" }, url.split("?")[0] + ptAnchor(o)),
+          el("div", { style: "font:13px/1.35 Arial,sans-serif;color:#fff;margin-top:4px" }, "514-250-8491 | " + (sen ? "seniors@aiwithrobert.com" : "biz@aiwithrobert.com")),
+          el("div", { style: "font:12px/1.35 Arial,sans-serif;color:" + c.sky + ";margin-top:3px" }, T.who))),
+      el("div", { style: "font:10.5px/1.4 Arial,sans-serif;color:#52606d;margin-top:8px" }, T.note.replace("{c}", o.company))),
+    el("div", { style: "position:absolute;left:0;right:0;bottom:0;padding:9px 44px;border-top:1px solid #d9dee5;font:10.5px/1.4 Arial,sans-serif;color:#52606d;text-align:center" }, B.line1, el("br"), B.line2));
+}
+async function ptPdf(o, d, L) {
+  for (const u of PDF_LIBS) await loadScriptOnce(u);
+  const node = ptPage(o, d, L), stage = el("div", { style: "position:fixed;left:-10000px;top:0;width:794px;background:#fff" }, node); document.body.append(stage);
+  try {
+    await new Promise(r => setTimeout(r, 30));
+    const cv = await window.html2canvas(node, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+    const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "a4", compress: true });
+    pdf.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 595.28, 841.89);
+    return pdf.output("blob");
+  } finally { stage.remove(); }
+}
+function ptLogoFile(file, done) {
+  if (!file || !/^image\//.test(file.type)) { done("", "That file is not a picture."); return; }
+  const fr = new FileReader();
+  fr.onload = () => { const im = new Image(); im.onload = () => {
+    const k = Math.min(1, 360 / im.width, 150 / im.height), cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(im.width * k)); cv.height = Math.max(1, Math.round(im.height * k));
+    cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); done(cv.toDataURL("image/png"), ""); };
+    im.onerror = () => done("", "Could not read that picture."); im.src = fr.result; };
+  fr.onerror = () => done("", "Could not read that file."); fr.readAsDataURL(file);
+}
+function ptAddLead() {
+  const o = PT.o, d = PT.out && PT.out[ptLangs(o)[0]];
+  if (!d) return "Make the pitch first.";
+  const email = (o.email || "").trim().toLowerCase(), now = Date.now();
+  const dupe = Store.all().find(r => r.lead && !r.lead.archived && ((email && (r.lead.contact || "").toLowerCase().includes(email)) || (r.name || "").toLowerCase() === o.company.trim().toLowerCase()));
+  if (dupe && !confirm("There is already a lead called \"" + dupe.name + "\". Add another one anyway?")) return "Not added: that lead already exists.";
+  const L = ptLangs(o)[0], follow = /^\d{4}-\d{2}-\d{2}$/.test(PT.follow) ? PT.follow : ptLocalDay(4);
+  const note = ("Outbound pitch sent " + ptLocalDay(0) + (o.url ? ". Website: " + o.url : "") + (o.industry ? ". Type: " + o.industry : "") + ". Subject: " + d.subject + ". Tracking tag: pitch/pitch-" + ptSlug(o) + ".").slice(0, 1500);
+  const br = o.brand === "seniors" ? "seniors" : "business", rec = { id: newId(), brand: br, sel: [BASE[br]], typeId: BASE[br], lang: L, name: o.company.trim().slice(0, 80), created: now, updated: now, step: 0, answers: {}, pastes: {}, results: {}, feas: null,
+    lead: { status: "new", contact: [o.first, o.email].map(x => (x || "").trim()).filter(Boolean).join(" · ").slice(0, 120), follow, note, hist: {}, at: now,
+      pitch: { o: { brand: br, company: o.company, url: o.url || "", industry: o.industry || "", first: o.first || "", email: o.email || "", lang: o.lang || "both", logoUrl: o.logoUrl || "" }, out: PT.out, fid: PT.curId || "", at: now } } };
+  Object.assign(rec.lead, stagePatch(rec, "contacted", "auto"), { follow });
+  if (!Store.upsert(rec)) return "Could not save the lead on this device.";
+  Cloud.push(rec); PT.leadId = rec.id; if (PT.curId) { const it = FD.items.find(x => x.id === PT.curId); if (it) { it.done = true; it.sel = false; fdSave(); } }
+  return "Added to Leads: " + rec.name + " (" + leadLabel(rec, "contacted") + "). Follow up on " + follow + ". It also shows on the Today card then.";
+}

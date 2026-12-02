@@ -1,0 +1,220 @@
+[index.html lines 1466-1684; generated piece, edit index.html itself]
+async function leadsMarkInvited(rows) {
+  if (!rows.length) return "No one shown.";
+  if (!(await askBox("Mark " + rows.length + " waitlist lead" + (rows.length === 1 ? "" : "s") + " as invited? Do this after your email agent has sent the follow-up.", [["Yes, they were sent", 1, true]]))) return "";
+  const emails = [];
+  rows.forEach(r => { const nr = Object.assign({}, r, { lead: Object.assign({}, r.lead, stagePatch(r, "contacted", "done")), updated: Date.now() }); if (Store.upsert(nr)) Cloud.push(nr); const e = ((r.lead.contact || "").match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0].toLowerCase(); if (e) emails.push(e); });
+  for (const x of (S.cap.wl || []).filter(x => x.status === "new" && emails.includes(String(x.email || "").toLowerCase()))) { const q = await sbReq("PATCH", "waitlist_requests?id=eq." + encodeURIComponent(x.id), { status: "contacted" }, "return=minimal"); if (q.ok) x.status = "contacted"; }
+  return rows.length + " moved to Invited.";
+}
+/* When a lead is deleted, its waitlist row is archived too, so it is not created again on the next load. */
+async function wlArchiveByEmail(contact) {
+  const e = ((contact || "").match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0].toLowerCase(); if (!e) return;
+  for (const x of (S.cap.wl || []).filter(x => x.status !== "archived" && String(x.email || "").toLowerCase() === e)) { const q = await sbReq("PATCH", "waitlist_requests?id=eq." + encodeURIComponent(x.id), { status: "archived" }, "return=minimal"); if (q.ok) x.status = "archived"; }
+}
+/* ---- Referrals: "referred by" on a lead, and a personal referral link per client (utm_source=referral, utm_campaign=<code>).
+   The sites already save utm_source/utm_campaign as the message's source, so a referred visitor is credited with no site change. Recipe: docs/common-edits.md "Referrals". ---- */
+const refUrl = (r, code) => (r.brand === "business" ? "https://biz.aiwithrobert.com/" : "https://seniors.aiwithrobert.com/") + (r.lang === "fr" ? "fr/" : "") + "?utm_source=referral&utm_campaign=" + code + (r.brand === "business" ? "#feas-check" : "");
+function refCodeFor(r) {
+  const taken = Store.all().map(x => x.lead && x.lead.code).filter(Boolean), w = firstName((r.lead && r.lead.contact || "").split("\u00B7")[0].replace(/@\S+/, "") || r.name).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "").slice(0, 14) || "client";
+  let code; do { code = w + "-" + Math.random().toString(36).slice(2, 6); } while (taken.includes(code)); return code;
+}
+const refSan = v => String(v).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+/* The website message a lead came from (leads from messages have id wf-/iq- plus the message id). */
+const leadInquiry = r => (S.cap.inq || []).find(x => r.id === ((x.site === "business" && x.extra && x.extra.kind === "feasibility" ? "wf-" : "iq-") + refSan(x.id)));
+const refPerson = r => { const w = ((r.lead && r.lead.contact) || "").split("\u00B7")[0].trim(); return /@/.test(w) || !w ? r.name : w; };
+/* Who referred this lead: what you typed, else the client whose referral link they used. */
+function leadReferrer(r) {
+  const l = r.lead || {}; if (l.ref && l.ref.trim()) return { name: l.ref.trim(), auto: false };
+  const x = leadInquiry(r), m = x && x.extra && String(x.extra.source || "").toLowerCase().match(/^referral\/([a-z0-9-]+)/);
+  if (!m) return null; const o = Store.all().find(y => y.lead && y.lead.code === m[1]); return { name: o ? refPerson(o) : m[1], auto: true };
+}
+const REF_MAIL = {
+  en: "Hi {name},\n\nThank you again. If you know someone who would enjoy a session or could use help with AI, they are welcome to use this link, and I will know you sent them:\n{link}\n\nNo pressure at all, and thank you for thinking of it.",
+  fr: "Bonjour {name},\n\nMerci encore. Si vous connaissez quelqu'un qui aimerait une séance ou qui aurait besoin d'aide avec l'IA, cette personne peut utiliser ce lien, et je saurai que vous l'avez envoyée :\n{link}\n\nAucune pression, et merci d'y penser."
+};
+function referralBox(r) {
+  const l = r.lead || {}, msg = el("span", { class: "muted", role: "status", style: "display:block;margin-top:4px" });
+  const box = el("details", { style: "margin-top:8px" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Referral link for this client" + (l.code ? "" : " (not made yet)")));
+  if (!l.code) { box.append(el("p", { class: "muted", style: "margin:8px 0" }, "Make a personal link this client can pass on. Anyone who uses it is shown here as referred by them."), el("button", { class: "btn sm primary", onclick: () => saveLead(r, { code: refCodeFor(r) }) }, "Make referral link")); return box; }
+  const url = refUrl(r, l.code), n = (S.cap.inq || []).filter(x => x.extra && String(x.extra.source || "").toLowerCase() === "referral/" + l.code).length;
+  box.append(el("p", { class: "muted", style: "word-break:break-all;margin:8px 0" }, url), el("p", { class: "muted", style: "margin:0 0 6px" }, n + " website message" + (n === 1 ? "" : "s") + " from this link."),
+    el("button", { class: "btn sm", onclick: async () => { msg.textContent = (await copyText(url)) ? "Link copied." : "Could not copy."; } }, "Copy link"),
+    el("button", { class: "btn sm primary", onclick: async () => { const e = ((l.contact || "").match(/[^\s\u00B7,;]+@[^\s\u00B7,;]+\.[^\s\u00B7,;]+/) || [""])[0], t = "From: " + mailFrom(r.brand) + "\nTo: " + e + "\nSubject: " + (r.lang === "fr" ? "Une petite idée" : "A small thought") + "\n\n" + REF_MAIL[r.lang === "fr" ? "fr" : "en"].replace("{name}", firstName(refPerson(r)) || (r.lang === "fr" ? "" : "there")).replace("{link}", url).replace("Bonjour ,", "Bonjour,") + "\n\nRobert Simon\n514-250-8491"; msg.textContent = !e ? "Add the client's email in Contact first." : (await copyText(t)) ? "Email copied. Paste it into your email agent." : "Could not copy."; } }, "Copy email with link"), msg);
+  return box;
+}
+/* A short card on the Leads screen: each client's referral link and how many leads it brought. */
+function referralSummary() {
+  const recs = Store.all().filter(x => x.lead && x.lead.code), inq = S.cap.inq || [];
+  const rows = recs.map(x => { const ms = inq.filter(q => q.extra && String(q.extra.source || "").toLowerCase() === "referral/" + x.lead.code), ids = ms.map(q => (q.site === "business" && q.extra && q.extra.kind === "feasibility" ? "wf-" : "iq-") + refSan(q.id)), won = Store.all().filter(y => ids.includes(y.id) && y.lead && ["won", "after"].includes(y.lead.status)).length;
+    const typed = Store.all().filter(y => y.lead && y.lead.ref && y.lead.ref.toLowerCase() === refPerson(x).toLowerCase() && !ids.includes(y.id)).length; return { name: refPerson(x), n: ms.length + typed, won }; }).sort((a, b) => b.n - a.n);
+  if (!rows.length) return null;
+  return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Referrals (" + rows.reduce((a, x) => a + x.n, 0) + " leads from " + rows.length + " client link" + (rows.length === 1 ? "" : "s") + ")"),
+    el("p", { class: "muted", style: "margin:8px 0" }, "Counts website messages from each client's link plus leads where you typed their name under Referred by."),
+    ...rows.map(x => el("p", { style: "margin:4px 0" }, x.name + ": " + x.n + " lead" + (x.n === 1 ? "" : "s") + (x.won ? ", " + x.won + " won" : ""))));
+}
+function leadsScreen() {
+  const today = todayStr();
+  const all = Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).filter(r => r.lead || r.feas);
+  const st = r => (r.lead && r.lead.status) || "new", open = r => st(r) !== "won" && st(r) !== "lost";
+  const arch = r => !!(r.lead && r.lead.archived), live = r => !arch(r);
+  const due = r => live(r) && open(r) && r.lead && r.lead.follow && r.lead.follow <= today;
+  const F = { active: r => live(r) && open(r), due, archived: arch };
+  LEAD_ST.forEach(k => { F[k] = r => live(r) && st(r) === k; });
+  const list = all.filter(F[S.lFilter] || F.active).sort((a, b) => ((a.lead && a.lead.follow) || "9999") < ((b.lead && b.lead.follow) || "9999") ? -1 : 1);
+  const filt = el("div", { class: "pipe", role: "group", "aria-label": "Filter leads by pipeline stage", style: "margin:0 0 12px" },
+    [["active", "All active"], ["due", "Follow up"]].concat(LEAD_ST.map(k => [k, LEAD_LABEL[k]])).concat([["archived", "Archived"]]).map(([k, n]) => el("button", { class: "pstep" + (S.lFilter === k ? " on" : ""), "aria-pressed": String(S.lFilter === k), onclick: () => { S.lFilter = k; S.leadMsg = ""; render(); } }, n + " (" + all.filter(F[k]).length + ")")));
+  const nameIn = el("input", { type: "text", maxlength: "80", placeholder: "New lead: business, library or club name", "aria-label": "New lead name" });
+  const mailIn = el("textarea", { rows: "5", "aria-label": "Email text", placeholder: "Paste the email here" });
+  const cards = list.map(r => {
+    const l = r.lead || { status: "new", contact: "", follow: "", note: "" };
+    return el("div", { class: "card", style: "border-left:8px solid " + (due(r) ? "#b45309" : brandFor(r.brand).colors.blue) },
+      el("p", { style: "margin:0 0 6px;font-weight:700;color:var(--navy)" }, r.name || sessionTitle(r), due(r) ? el("span", { class: "pill", style: "margin-left:8px" }, "Follow up") : null),
+      leadPipeline(r, st(r)), leadNext(r, st(r)),
+      el("label", { class: "muted", style: "display:block;margin:0 0 2px" }, "Follow-up date"),
+      el("input", { type: "date", value: l.follow, "aria-label": "Follow-up date", onchange: e => saveLead(r, { follow: e.target.value }) }),
+      el("input", { type: "text", maxlength: "120", value: l.contact, placeholder: "Contact (name, phone or email)", "aria-label": "Contact", style: "margin-top:6px", onchange: e => saveLead(r, { contact: e.target.value }) }),
+      el("textarea", { maxlength: "1500", rows: "3", "aria-label": "Note", placeholder: "Note (where you met, what they need)", style: "margin-top:6px", onchange: e => saveLead(r, { note: e.target.value }) }, l.note),
+      el("input", { type: "text", maxlength: "80", value: l.ref, placeholder: (rf => rf && rf.auto ? "Referred by " + rf.name + " (from their link)" : "Referred by (client's name)")(leadReferrer(r)), "aria-label": "Referred by", style: "margin-top:6px", onchange: e => saveLead(r, { ref: e.target.value }) }),
+      ["won", "after"].includes(st(r)) || l.code ? referralBox(r) : null,
+      ["won", "after"].includes(st(r)) ? el("button", { class: "btn sm", style: "margin-top:6px", onclick: () => lookalikeStart(r) }, "Find more like this client (AI)") : null,
+      r.feas ? el("button", { class: "btn sm primary", onclick: () => openFeas(r) }, "Open feasibility check") : null,
+      el("button", { class: "btn sm", style: "margin-top:6px", onclick: () => openIntakePrefill(r, "leads") }, "Pre-fill a session intake (AI)"),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" },
+        el("button", { class: "btn sm", onclick: () => saveLead(r, { archived: !arch(r) }) }, arch(r) ? "Restore" : "Archive"),
+        el("button", { class: "btn sm danger", onclick: () => { if (confirm("Delete this lead from this device and your cloud account? Any saved profile or feasibility check on it is deleted too. This cannot be undone. Use Archive to keep it.")) { Store.remove(r.id); wlArchiveByEmail(l.contact); if (S.sid === r.id) { S.sid = null; S.lead = null; S.feasSaved = null; lastSaved = ""; } render(); } } }, "Delete (tests only)")));
+  });
+  const sfl = searchable("leads", list, cards, r => [r.name, r.lead && r.lead.contact, r.lead && r.lead.note, r.lead && r.lead.status, r.feas && r.feas.name].join(" "), r => r.created, r => r.brand, ["lead", "leads"]);
+  const fu = S.lFilter === "waiting" && list.length ? el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "Follow up when a spot opens"),
+    el("p", { class: "muted" }, "Works on the waitlist leads shown below (use the search and filters to choose who). 1. Copy the follow-up and paste it into your email agent. 2. When the agent has sent them, mark them invited."),
+    el("button", { class: "btn primary", onclick: async () => { S.leadMsg = await leadsFollowUp(list.filter(S.sfMatch.leads)); render(); } }, "1. Copy follow-up for my email agent"),
+    el("button", { class: "btn", onclick: async () => { const m = await leadsMarkInvited(list.filter(S.sfMatch.leads)); if (m) S.leadMsg = m; render(); } }, "2. Mark these as invited")) : null;
+  return shell(el("h1", null, "Leads"),
+    el("p", { class: "muted" }, "Everyone who contacts you lands here by themselves: website feasibility checks, contact-form messages and waitlist sign-ups. Each lead shows its pipeline stage and next step."),
+    el("div", { class: "card" }, nameIn, el("button", { class: "btn sm primary", style: "margin-top:8px", onclick: () => newLead(nameIn.value) }, "Add lead"),
+      el("details", { style: "margin-top:12px" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Or add a lead from an email"),
+        el("p", { class: "muted", style: "margin:8px 0" }, "Copy the email you received and paste it here. The name, email address, phone number, language and a note are filled in for you."),
+        mailIn, el("button", { class: "btn sm primary", style: "margin-top:8px", onclick: () => { const m = leadFromEmail(mailIn.value); S.leadMsg = m; if (/^Lead added/.test(m)) { S.lFilter = "active"; } render(); } }, "Add lead from this email")),
+      S.leadMsg ? el("div", { class: "note", role: "status", style: "margin-top:10px" }, S.leadMsg) : null),
+    siteResults(),
+    leadSources(),
+    leadOrigins(),
+    referralSummary(),
+    all.length ? filt : null, fu, sfl.bar,
+    cards.length ? sfl.box : el("p", { class: "muted" }, all.length ? "Nothing in this view." : "No leads yet. Add one above or save a Feasibility check."),
+    el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
+}
+function sessionsScreen() {
+  const all = Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).sort((a, b) => b.updated - a.updated);
+  const list = S.sFilter === "all" ? all : all.filter(r => r.brand === S.sFilter);
+  const say = m => { S.sMsg = m; render(); };
+  const cnt = k => k === "all" ? all.length : all.filter(r => r.brand === k).length;
+  const filt = el("div", { class: "seg dark", role: "group", "aria-label": "Filter by brand", style: "margin:0 0 12px" },
+    [["all", "All"], ["seniors", "Seniors"], ["business", "Business"]].map(([k, lab]) => el("button", { "aria-pressed": String(S.sFilter === k), onclick: () => { S.sFilter = k; render(); } }, lab + " (" + cnt(k) + ")")));
+  const cards = list.map(r => el("div", { class: "card brandcard", style: "border-left:8px solid " + brandFor(r.brand).colors.blue + ";background:" + brandFor(r.brand).colors.light },
+    el("span", { class: "pill", style: "background:" + brandFor(r.brand).colors.blue + ";color:" + (brandFor(r.brand).colors.onAccent || "#fff") }, brandFor(r.brand).name + " \u00B7 " + r.sel.length + " " + t("sessItems") + " \u00B7 " + r.lang.toUpperCase()),
+    el("p", { style: "margin:8px 0 2px;font-weight:700;color:var(--navy)" }, r.name || sessionTitle(r)),
+    el("p", { class: "muted", style: "margin:0 0 6px" }, when(r.updated) + (r.name ? " \u00B7 " + sessionTitle(r) : "")),
+    el("input", { type: "text", maxlength: "80", value: r.name || "", placeholder: "Name (optional)", "aria-label": "Name for this saved profile", style: "margin:0 0 6px",
+      onchange: e => { const nr = Object.assign({}, r, { name: e.target.value.trim().slice(0, 80), updated: Date.now() }); if (Store.upsert(nr)) { Cloud.push(nr); if (S.sid === r.id) S.name = nr.name; } render(); } }),
+    r.feas ? el("div", { style: "display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)" },
+      el("div", { style: "flex:1;min-width:0" }, el("div", { style: "font-weight:700" }, "Feasibility check"),
+        el("div", { class: "muted", style: "margin:0" }, [(CAPS_BUILTIN.tools.find(t => t.id === r.feas.tool) || { name: "All plans" }).name, r.feas.users + " " + (r.feas.users === 1 ? "person" : "people"), r.feas.reqs.length + " needs", r.feas.verdict ? FX_LABEL[r.feas.verdict] : ""].filter(Boolean).join(" \u00B7 "))),
+      el("button", { class: "btn sm primary", style: "width:auto;margin:0", onclick: () => openFeas(r) }, "Open")) : null,
+    r.sel.map(id => el("div", { style: "display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)" },
+      el("div", { style: "flex:1;min-width:0" }, el("div", { style: "font-weight:700" }, L(OUTPUT_TYPES[id].label)),
+        el("div", { class: "muted", style: "margin:0" }, r.results[id] ? "Ready \u00B7 " + r.results[id].title : "Not built yet")),
+      el("button", { class: "btn sm" + (r.results[id] ? " primary" : ""), style: "width:auto;margin:0", onclick: () => openSession(r, id) }, r.results[id] ? "Open" : "Continue"))),
+    el("button", { class: "btn sm", style: "margin-top:10px", onclick: () => openSession(r) }, "Session overview"),
+    el("button", { class: "btn sm", onclick: () => reuseInputs(r) }, "Reuse inputs"),
+    el("button", { class: "btn sm", onclick: () => shareOrDownload("awr-session-" + slug(sessionTitle(r)) + "-" + dstr() + ".json", backupText([r]), "application/json", say) }, t("exportOne")),
+    el("button", { class: "btn sm danger", onclick: () => { if (confirm(t("confirmDelete1"))) { Store.remove(r.id); if (S.sid === r.id) { S.sid = null; lastSaved = ""; } render(); } } }, t("deleteOne"))));
+  return shell(
+    el("h1", null, "Saved materials"),
+    cloudLine(),
+    S.sMsg ? el("div", { class: "note", role: "status" }, S.sMsg) : null,
+    S.sErrs.length ? el("div", { class: "err", role: "alert" }, el("ul", null, S.sErrs.slice(0, 12).map(x => el("li", null, x)))) : null,
+    all.length ? filt : null,
+    list.length ? cards : el("p", { class: "muted" }, all.length ? "No " + S.sFilter + " profiles saved yet." : t("noSessions")),
+    el("button", { class: "btn", onclick: () => pickBackup(() => { S.screen = "sessions"; render(); }) }, t("importBackup")),
+    el("button", { class: "btn", disabled: !list.length, onclick: () => shareOrDownload("awr-toolkit-backup-" + dstr() + ".json", backupText(Store.all()), "application/json", say) }, t("exportAll")),
+    el("button", { class: "btn danger", disabled: !list.length, onclick: () => { if (confirm(t("confirmDeleteAll"))) { Store.clear(); S.sid = null; lastSaved = ""; S.sErrs = []; S.sMsg = t("deletedAll"); render(); } } }, t("deleteAll")),
+    el("div", { class: "note" }, t("localNote")),
+    el("button", { class: "btn link", onclick: () => { S.sMsg = ""; S.sErrs = []; S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
+}
+
+/* ---- Screens ------------------------------------------------------------ */
+/* Header Back button: one tap from the top of any screen (the bottom buttons stay too). */
+function headerBack() {
+  const sc = S.screen;
+  const go = (to, pre) => () => { if (pre) pre(); S.screen = to; render(); window.scrollTo(0, 0); };
+  let fn = null;
+  if (sc === "wait") fn = go("home");
+  else if (sc === "intake") fn = () => { if (S.step > 0) S.step--; else S.screen = "home"; render(); window.scrollTo(0, 0); };
+  else if (sc === "composer") fn = go("hub");
+  else if (sc === "import") fn = go("composer");
+  else if (sc === "edit") fn = () => { if (currentType().local) { S.screen = "feas"; render(); window.scrollTo(0, 0); } else if (isDirty()) { S.modal = true; render(); } else goStart(); };
+  else if (["hub", "cap", "leads", "analytics", "sessions", "feas", "inq", "surveys", "talks", "testimonials", "pitch", "finder"].includes(sc)) fn = go("home", () => { S.sMsg = ""; S.sErrs = []; });
+  if (sc === "wspreview") fn = go("feas");
+  if (sc === "reply") fn = go("leads");
+  if (sc === "ipre") fn = go(IP.from || "home");
+  if (sc === "flyer") fn = go("talks");
+  if (sc === "svadd") fn = () => { const v = svState(); if (["review", "saving"].includes(v.stage) && !confirm("Discard this survey without saving?")) return; if (v.stage === "start") S.screen = "surveys"; else { v.stage = "start"; v.err = ""; } render(); window.scrollTo(0, 0); };
+  if (!fn) return null;
+  return el("button", { class: "hback", "aria-label": "Back", onclick: fn }, "\u2190 Back");
+}
+function shell(...content) {
+  const brand = brandFor(S.brand);
+  const lang = el("div", { class: "seg", role: "group", "aria-label": t("langLabel") },
+    ["en", "fr"].map(code => el("button", { "aria-pressed": String(S.ui === code), onclick: () => { S.ui = code; render(); } }, code.toUpperCase())));
+  const back = headerBack();
+  return el("div", null,
+    el("header", { class: "top" }, back, el("div", { class: "brand" }, el("img", { class: "hlogo", style: "flex:none", src: LOGO_TK, alt: "AI with Robert Toolkit" }), el("div", { style: "min-width:0" }, el("div", null, brand.name, el("span", { class: "bpill" }, S.brand === "seniors" ? "SENIORS" : "BUSINESS")), el("small", { style: "display:block;font-weight:400;font-size:12px;opacity:.85" }, t("appTitle")))), el("img", { class: "hlogo br", src: brand.logo, alt: brand.name })),
+    el("main", null, S.saveErr ? el("div", { class: "err", role: "alert" }, t("saveErr")) : null, content, el("footer", null, BRANDING.appFooter)));
+}
+
+/* ==========================================================================
+   FEASIBILITY CHECK  -  can a job be delivered on the client's own ~$30/month AI plan?
+   The capability table below is DATA (dated, with sources). conf "sourced" = backed by a page found on the
+   verified date; "general" = well known but not re-checked. Refresh it monthly with the Refresh prompt.
+   ========================================================================== */
+const CAPS_KEY = "awr_toolkit_caps";
+const CAPS_BUILTIN = {
+  verified: "2026-11-11",
+  fx: { rate: 1.4, date: "2026-10-26" },
+  tools: [
+    { id: "chatgpt", name: "ChatGPT Plus", price: "$20 USD/mo (ChatGPT Team about $25 to $30 per user)", url: "https://chatgpt.com/pricing", usd: [25, 30], usdSolo: 20, usdNote: "Plus is $20 for one person; several staff need ChatGPT Team seats." },
+    { id: "claude", name: "Claude Pro", price: "$20 USD/mo (Claude Team needs 5 or more seats)", url: "https://claude.com/pricing", usd: [20, 20], usdNote: "Claude Team pricing not confirmed here (5-seat minimum). Check the vendor." },
+    { id: "gemini", name: "Google AI Pro (Gemini)", price: "$19.99 USD/mo (personal Google account)", url: "https://gemini.google/subscriptions/", usd: [19.99, 19.99], usdNote: "Each person needs their own personal Google account." },
+    { id: "copilot", name: "Microsoft 365 Copilot Business", price: "about $21 USD per user/mo, on top of a Microsoft 365 Business plan", url: "https://www.microsoft.com/en-us/microsoft-365-copilot/business", usd: [21, 43], usdNote: "$21 is the add-on and needs an existing Microsoft 365 Business plan; bundles run about $27 to $43 per user." }
+  ],
+  reqs: [
+    { id: "write", label: "Draft, rewrite and summarize text", help: "Emails, quotes, reports, summaries" },
+    { id: "files", label: "Read uploaded PDFs, documents and spreadsheets", help: "Staff upload files into the chat" },
+    { id: "reuse", label: "Saved instructions reused across chats", help: "Projects, custom GPTs, Gems, custom agents" },
+    { id: "own", label: "Work with the client's own email, calendar and documents", help: "Connected to Gmail, Drive, Outlook, Word and so on" },
+    { id: "sched", label: "Run a task on a schedule", help: "For example a summary every Monday morning" },
+    { id: "auto", label: "Run by itself when something happens", help: "New email, form or invoice triggers it with nobody starting it" },
+    { id: "img", label: "Create images", help: "Illustrations, social posts, product pictures" },
+    { id: "office", label: "Create finished Word, Excel or PowerPoint files", help: "A file the client can open and send" },
+    { id: "web", label: "Research the web with sources", help: "Market, competitor or supplier research" },
+    { id: "team", label: "Several staff using it with shared settings", help: "A team of 5 to 20 on one setup" },
+    { id: "priv", label: "Handles client or customer personal information", help: "Quebec Law 25 applies" },
+    { id: "cost", label: "Fits about $30 per user per month", help: "The client's own subscription cost" }
+  ],
+  cells: {
+    write: { chatgpt: { v: "yes", c: "general" }, claude: { v: "yes", c: "general" }, gemini: { v: "yes", c: "general" }, copilot: { v: "yes", n: "Inside Word, Outlook, Teams and Excel.", s: "https://office-watch.com/2025/microsoft-365-copilot-business-ai-add-on/", c: "sourced" } },
+    files: { chatgpt: { v: "yes", n: "Upload caps vary by plan and can throttle.", s: "https://customgpt.ai/?p=71353", c: "sourced" }, claude: { v: "yes", c: "sourced", s: "https://pickai.pages.dev/articles/claude-pro-vs-free.html" }, gemini: { v: "yes", c: "general" }, copilot: { v: "yes", n: "Works on files in Microsoft 365.", c: "general" } },
+    reuse: { chatgpt: { v: "yes", n: "Projects and custom GPTs.", s: "https://www.chatgpt.com/plans/plus/", c: "sourced" }, claude: { v: "yes", n: "Projects.", s: "https://claude.com/pricing/pro", c: "sourced" }, gemini: { v: "yes", n: "Gems.", s: "https://gemini.google/about/?hl=en-GB", c: "sourced" }, copilot: { v: "yes", n: "Custom agents.", s: "https://www.trustedtechteam.com/blogs/microsoft-365/microsoft-365-copilot-business-everything-you-need-to-know", c: "sourced" } },
+    own: { chatgpt: { v: "partial", n: "Connectors depend on the plan. Google Drive and similar are listed under the Team plan, not Plus.", s: "https://www.usemotion.com/blog/is-chatgpt-pro-worth-it-features-pricing-and-comparison.html", c: "sourced" }, claude: { v: "yes", n: "Gmail, Drive, Docs and Calendar connectors on paid plans. Check the client uses Google.", s: "https://aherisystems-com.pages.dev/tools/claude/features", c: "sourced" }, gemini: { v: "partial", n: "Gemini in Gmail, Docs and Drive. AI Pro needs a personal Google account; a business Workspace account uses Workspace plans instead.", s: "https://gemini.google/bs/subscriptions/?hl=en", c: "sourced" }, copilot: { v: "yes", n: "Only if the client already uses Microsoft 365.", s: "https://www.computingtech.net/2026/04/23/copilot-month-to-month/", c: "sourced" } },
+    sched: { chatgpt: { v: "partial", n: "Tasks exist on Plus with a limit on active tasks (sources disagree: 5 or 10) and they cannot use file uploads or custom GPTs.", s: "https://customgpt.ai/?p=71353", c: "sourced" }, claude: { v: "partial", n: "Scheduled tasks run through Cowork, which is desktop-based. Check it suits the client.", s: "https://aurora-website-4fq.pages.dev/tools/claude", c: "sourced" }, gemini: { v: "partial", n: "Scheduled actions, up to 10 active on a personal account.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "unknown", n: "Not confirmed. Verify before promising." } },
+    auto: { chatgpt: { v: "no", n: "Not a plan feature on its own. Needs an extra automation service or developer work." , c: "general" }, claude: { v: "no", n: "Not a plan feature on its own. Needs an extra automation service or developer work.", c: "general" }, gemini: { v: "no", n: "Not a plan feature on its own. Needs an extra automation service or developer work.", c: "general" }, copilot: { v: "no", n: "Agents with triggers use separate metered pricing, outside the plan.", s: "https://www.microsoft.com/en-za/microsoft-365-copilot/business", c: "sourced" } },
+    img: { chatgpt: { v: "yes", s: "https://overchat.ai/ai-hub/chatgpt-plus-vs-chatgpt-pro", c: "sourced" }, claude: { v: "no", n: "Makes documents, charts and diagrams but not photo-style images.", c: "general" }, gemini: { v: "yes", s: "https://gemini.google/fm/subscriptions/?hl=en-GB", c: "sourced" }, copilot: { v: "unknown", n: "Not confirmed. Verify before promising." } },
+    office: { chatgpt: { v: "partial", n: "Can produce files from chat, quality varies. Check results.", c: "general" }, claude: { v: "yes", n: "Creates Excel, PowerPoint and Word files.", s: "https://ai.zenken.co.jp/en/post/claude-plan-comparison/", c: "sourced" }, gemini: { v: "partial", n: "Builds in Google Docs, Sheets and Slides, then can export.", s: "https://9to5google.com/2026/03/17/google-ai-pro-ultra-features", c: "sourced" }, copilot: { v: "yes", n: "Inside Word, Excel and PowerPoint.", s: "https://www.microsoft.com/en-US/microsoft-365-copilot/business", c: "sourced" } },
+    web: { chatgpt: { v: "yes", n: "Deep Research.", s: "https://www.zapier.com/blog/chatgpt-plus", c: "sourced" }, claude: { v: "yes", n: "Research mode.", s: "https://claude.com/", c: "sourced" }, gemini: { v: "yes", n: "Deep Research.", s: "https://gemini.google/fm/subscriptions/?hl=en-GB", c: "sourced" }, copilot: { v: "yes", n: "Researcher agent.", s: "https://www.trustedtechteam.com/blogs/microsoft-365/microsoft-365-copilot-business-everything-you-need-to-know", c: "sourced" } },
+    team: { chatgpt: { v: "partial", n: "Plus is personal. Shared workspace needs ChatGPT Team seats.", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "partial", n: "Plus is personal. Claude Team has a 5-seat minimum.", s: "https://aherisystems-com.pages.dev/tools/claude/features", c: "sourced" }, gemini: { v: "partial", n: "AI Pro is personal (sharing with up to 5 family members). Business teams use Workspace plans.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "yes", n: "Per-user licences, up to 300 users.", s: "https://samexpert.com/microsoft-365-copilot-licensing/", c: "sourced" } },
+    priv: { chatgpt: { v: "partial", n: "Team plans do not train on business data by default. No plan makes anyone Law 25 compliant.", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "partial", n: "Check the data and training settings. No plan makes anyone Law 25 compliant.", c: "general" }, gemini: { v: "partial", n: "Google says Gemini in Workspace apps does not train on your content. No plan makes anyone Law 25 compliant.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "partial", n: "Enterprise data protection keeps prompts inside the Microsoft 365 boundary. Still needs the client's privacy review.", s: "https://www.microsoft.com/en-za/microsoft-365-copilot/business", c: "sourced" } },
+    cost: { chatgpt: { v: "yes", n: "$20 USD (Team about $25 to $30).", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "yes", n: "$20 USD.", s: "https://claude.com/pricing/pro", c: "sourced" }, gemini: { v: "yes", n: "$19.99 USD.", s: "https://techcabal.com/2026/06/05/google-ai-subscription-plans-explained/", c: "sourced" }, copilot: { v: "partial", n: "About $21 USD per user plus a Microsoft 365 Business plan (bundles about $27 to $43).", s: "https://samexpert.com/microsoft-365-copilot-licensing/", c: "sourced" } }
+  }
+};
+const FX_V = ["yes", "partial", "no", "unknown"];
