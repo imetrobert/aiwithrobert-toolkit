@@ -5,7 +5,7 @@ then open ONLY that piece's link. Each piece is about 25 KB. To change code, quo
 text from the piece and give the new text; Robert edits the real file in GitHub, never docs/chunks/.
 Rebuilt automatically on every push (workflow "Chunks for free Claude").
 
-## index.html (618 KB, 4635 lines)
+## index.html (618 KB, 4636 lines)
 
 - part 1: lines 1-214 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part1.txt
 - part 2: lines 215-217 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part2.txt
@@ -45,10 +45,10 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
   ptNext, fdScreen, lab, card, secHead, pstep, brandSwitch, homeScreen, isAnswered, intakeScreen, refresh, hubScreen
 - part 20: lines 3776-4029 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part20.txt
   sharpenPrompt, sharpenBox, composerScreen, fmt, isStr, shorten, readAiJson, tryP, fixed, open, validateText, top, docL, renderDeliverable, lines, chunkArr, sentenceGroups, deckSlides, foot, add, deckPreview, previewOf
-- part 21: lines 4030-4349 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part21.txt
+- part 21: lines 4030-4350 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part21.txt
   deckHtml, slug, standaloneHtml, plainText, list, loadScriptOnce, pdfBuild, newPage, exportPanel, runValidation, importScreen, textField, listField, tableField, build, cell, blockEditor, saveNow, curSig, isDirty, goStart, leaveModal, nameField, saveBar, editScreen
-- part 22: lines 4350-4561 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part22.txt
+- part 22: lines 4351-4562 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part22.txt
   svEmpty, svState, svB64, svPdfImages, svParse, arr, svGemini, svMerge, svErr, svLoad, svCsv, svPick, surveysScreen, stat, drawList, svField, set, svReviewBlock
-- part 23: lines 4562-4635 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part23.txt
+- part 23: lines 4563-4636 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part23.txt
   svSave, svStart, svAddScreen, svRun, render
 

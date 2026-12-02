@@ -1,4 +1,4 @@
-[index.html lines 4030-4349; generated piece, edit index.html itself]
+[index.html lines 4030-4350; generated piece, edit index.html itself]
 function deckHtml(d) {
   const doc = document.implementation.createHTMLDocument(d.title);
   doc.documentElement.setAttribute("lang", d.language);
@@ -272,6 +272,7 @@ function saveBar() {
 }
 function editScreen() {
   const d = S.result;
+  if (!d || !Array.isArray(d.blocks)) { S.screen = "home"; return homeScreen(); }  /* no material open (e.g. it was deleted on another device): go home instead of a blank page */
   const tabs = el("div", { class: "seg dark", role: "group", style: "margin-bottom:12px" },
     [["edit", "tabEdit"], ["preview", "tabPreview"]].map(([id, key]) => el("button", { "aria-pressed": String(S.tab === id), onclick: () => { S.tab = id; render(); window.scrollTo(0, 0); } }, t(key))));
   const body = S.tab === "edit"
