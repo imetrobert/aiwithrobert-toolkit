@@ -1,0 +1,192 @@
+[index.html lines 2116-2306; generated piece, edit index.html itself]
+function waitScreen() {
+  const all = S.cap.wl || [], f = S.cap.wlFilter, list = all.filter(x => f === "all" ? x.status !== "archived" : f === "archived" ? x.status === "archived" : x.status === "new");
+  const filt = el("div", { class: "seg dark", role: "group", "aria-label": "Filter waitlist", style: "margin:0 0 12px" }, [["new", "New (" + all.filter(x => x.status === "new").length + ")"], ["all", "All"], ["archived", "Archived"]].map(([k, n]) => el("button", { "aria-pressed": String(f === k), onclick: () => { S.cap.wlFilter = k; render(); } }, n)));
+  const cards = list.map(x => el("div", { class: "card", style: "border-left:8px solid " + (x.site === "seniors" ? brandFor("seniors").colors.blue : brandFor("business").colors.blue) },
+    el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" }, el("strong", { style: "flex:1" }, x.name + (x.organization ? " · " + x.organization : "")), el("span", { class: "vd " + (x.status === "new" ? "partial" : "unknown") }, x.status)),
+    el("p", { class: "muted", style: "margin:2px 0" }, (x.site === "seniors" ? "Seniors" : "Business") + " · " + capFmt(x.created_at) + " · " + x.language.toUpperCase()),
+    el("p", { style: "margin:4px 0" }, el("a", { href: "mailto:" + x.email }, x.email), x.phone ? [" · ", el("a", { href: "tel:" + x.phone }, x.phone)] : null),
+    x.services && x.services.length ? el("p", { class: "muted", style: "margin:2px 0" }, "Interested in: " + x.services.join(", ")) : null,
+    el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" },
+      el("button", { class: "btn sm primary", style: "margin:0;width:auto", onclick: () => wlToLead(x) }, "Make a lead"),
+      x.status !== "contacted" ? el("button", { class: "btn sm", style: "margin:0;width:auto", onclick: () => wlSet(x.id, "contacted") }, "Mark contacted") : null,
+      x.status !== "archived" ? el("button", { class: "btn sm", style: "margin:0;width:auto", onclick: () => wlSet(x.id, "archived") }, "Archive") : el("button", { class: "btn sm", style: "margin:0;width:auto", onclick: () => wlSet(x.id, "new") }, "Restore"),
+      el("button", { class: "btn sm", style: "margin:0;width:auto;color:#9A1C1C;border-color:#9A1C1C", onclick: () => wlDelete(x) }, "Delete (tests only)"))));
+  const sfw = searchable("wait", list, cards, x => [x.name, x.organization, x.email, x.phone, (x.services || []).join(" "), x.site].join(" "), x => ts(x), x => x.site, ["waitlist entry", "waitlist entries"]);
+  return shell(inboxTabs("wait"), el("h1", null, "Waitlist"),
+    el("div", { class: "note" }, "People who asked to be contacted while a site was at capacity. Make a lead to follow up in the Leads tracker. Archive hides an entry and keeps it. Delete erases it for good, so use it only for test entries."),
+    S.cap.wlMsg ? el("div", { class: "note", role: "status" }, S.cap.wlMsg) : null,
+    S.cap.wlStatus === "loading" ? el("p", { class: "muted" }, "Loading...") : null,
+    S.cap.wlStatus === "error" ? el("button", { class: "btn", onclick: () => { S.cap.wlStatus = "idle"; wlLoad(); } }, "Try again") : null,
+    filt, sfw.bar, cards.length ? sfw.box : (S.cap.wlStatus === "ok" ? el("p", { class: "muted" }, "Nothing here.") : null),
+    list.length ? el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "Follow up when a spot opens"),
+      el("p", { class: "muted" }, "Works on the entries shown below (use the filters to choose who). 1. Copy the follow-up and paste it into your email agent: it holds the instructions, the EN and FR message and one line per person. 2. When the agent has sent them, mark them contacted."),
+      el("button", { class: "btn primary", onclick: async () => { const rows = list.filter(S.sfMatch.wait); S.cap.wlMsg = !rows.length ? "No entries shown." : (await copyText(agentBatch("reopen", rows.map(x => ({ name: x.name, email: x.email, lang: x.language })))) ? "Follow-up copied for " + rows.length + " people. Paste it into your email agent." : "Could not copy."); render(); } }, "1. Copy follow-up for my email agent"),
+      el("button", { class: "btn", onclick: () => wlBulkContacted(list.filter(S.sfMatch.wait)) }, "2. Mark these as contacted")) : null,
+    list.length ? el("button", { class: "btn", onclick: async () => { S.cap.wlMsg = (await copyText(list.filter(S.sfMatch.wait).map(x => x.email).join(", ")) ? "Emails copied (" + list.filter(S.sfMatch.wait).length + ")." : "Could not copy."); render(); } }, "Copy these emails") : null,
+    el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
+}
+/* Contact-form submissions saved by the sites (table site_inquiries, migration/site_inquiries.sql). The formsubmit.co email still arrives too. */
+const INQ_LABEL = { interest: "Interested in", team_size: "Team size", personal_info: "Handles personal info", "session-type": "Interested in", referral: "Heard about me via" };
+async function inqLoad() {
+  if (S.auth.status !== "in" || S.cap.inqStatus === "loading") return; S.cap.inqStatus = "loading";
+  const r = await sbReq("GET", "site_inquiries?select=*&order=created_at.desc&limit=300");
+  if (r.ok && Array.isArray(r.json)) { S.cap.inq = r.json; S.cap.inqStatus = "ok"; S.cap.inqMsg = ""; } else { S.cap.inqStatus = "error"; S.cap.inqMsg = capErr(r); }
+  if (["inq", "home", "feas"].includes(S.screen)) render();
+  if (S.cap.inqStatus === "ok") inqAutoLeads();
+}
+/* Website feasibility checks (extra.kind = "feasibility") become leads by themselves, with the check attached.
+   The lead id comes from the inquiry id, so running this twice (or on two devices) never makes a duplicate. */
+/* The website's free feasibility check reads this published copy: verdicts only (no notes, sources or prices). */
+async function capsPublish(caps) {
+  const cells = {}; caps.reqs.forEach(r => { if (r.id === "cost") return; cells[r.id] = {}; caps.tools.forEach(tl => { cells[r.id][tl.id] = (caps.cells[r.id][tl.id] || {}).v || "unknown"; }); });
+  const r = await sbReq("POST", "site_public_data?on_conflict=key", { key: "caps", data: { verified: caps.verified, cells }, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
+  return r.ok ? "Published to the website (table verified " + caps.verified + ")." : r.status === 404 || (r.json && /does not exist|schema cache|PGRST20/i.test(JSON.stringify(r.json))) ? "Not published: run migration/feasibility_public.sql in Supabase first. The website keeps using its built-in table." : "Not published. " + capErr(r);
+}
+/* Everything the visitor entered in the website feasibility form, as the lead's note (also used to refresh older, shorter notes). */
+function feasNote(x, tool) {
+  const ex = x.extra || {}, pi = { yes: "yes", no: "no", "not-sure": "not sure" }[ex.personal_info] || ex.personal_info || "";
+  const res = String(x.message || "").replace(/^Website feasibility check\.\s*/, "").trim();
+  const bits = [];
+  bits.push("Website feasibility check" + (ex.capacity === "yes" ? ", done while at capacity (on the waitlist)" : "") + ".");
+  bits.push("Entered: name " + (x.name || "-") + "; organization " + (x.organization || "-") + "; email " + (x.email || "-") + "; phone " + (x.phone || "-") + ".");
+  bits.push("Plan: " + (ex.plan || tool) + ". Team size: " + (ex.team_size || "-") + ". Handles personal information: " + (pi || "-") + ".");
+  if (ex.plan_other_text) bits.push("Plan they typed under Other: " + String(ex.plan_other_text).slice(0, 80) + ".");
+  if (ex.need_other_text) bits.push("They typed under Something else: " + String(ex.need_other_text).slice(0, 200) + ". (No verdict was given; the page says it will be read, and promises a reply within 1 to 2 business days only when the site was open.)");
+  if (res) bits.push("Result shown on screen: " + res + ".");
+  if (ex.source) bits.push("Came from: " + String(ex.source).slice(0, 80) + ".");
+  if (x.created_at) bits.push("Submitted: " + String(x.created_at).slice(0, 10) + ".");
+  return bits.join("\n").slice(0, 1400);
+}
+/* Results per website, from the saved website messages (last 300) and the waitlist: how many checks or messages in 7 and 30 days, how many are
+   still new, and the most common answers. Visits and traffic are in Google Analytics: one property per site (set the links below). */
+const ANALYTICS_LINKS = { seniors: "https://analytics.google.com/analytics/web/#/p539541576/reports/intelligenthome", business: "https://analytics.google.com/analytics/web/#/p539541576/reports/intelligenthome" }; /* one shared property (539541576); split by the Site dimension (business / seniors) */
+function siteResults() {
+  const inq = S.cap.inq || [], wl = S.cap.wl || [];
+  if (!inq.length && !wl.length) return null;
+  const now = Date.now(), within = n => x => ts(x) && now - ts(x) <= n * 864e5;
+  const top = (rows, f) => { const g = {}; rows.forEach(x => { const v = String(f(x) || "").trim(); if (v) g[v] = (g[v] || 0) + 1; }); return Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 3).map(k => k + " " + g[k]).join(", "); };
+  const block = (site, name, what, pick, ask) => {
+    const rows = inq.filter(x => x.site === site && pick(x)), w = wl.filter(x => x.site === site);
+    const tops = top(rows.filter(within(30)), ask);
+    /* what visitors typed under "Other" in the website feasibility check (plan question and needs question): new ideas for the capability table */
+    const typed = []; rows.filter(within(30)).forEach(x => { const e = x.extra || {}; if (e.need_other_text) typed.push("wants: " + String(e.need_other_text).slice(0, 80)); if (e.plan_other_text) typed.push("plan: " + String(e.plan_other_text).slice(0, 60)); });
+    return el("div", { style: "margin:10px 0 0;padding-top:8px;border-top:1px solid #d9dee5" },
+      el("p", { style: "margin:0;font-weight:700;color:var(--navy)" }, name),
+      el("p", { style: "margin:4px 0" }, el("strong", null, rows.filter(within(7)).length + " "), what + " in the last 7 days, ", el("strong", null, rows.filter(within(30)).length + " "), "in the last 30 days, ", el("strong", null, rows.filter(x => x.status === "new").length + " "), "still new."),
+      el("p", { style: "margin:4px 0" }, "Waitlist: ", el("strong", null, w.filter(within(30)).length + " "), "sign-ups in the last 30 days (" + w.length + " in total)."),
+      tops ? el("p", { class: "muted", style: "margin:4px 0" }, ask.label + " (30 days): " + tops + ".") : null,
+      typed.length ? el("p", { class: "muted", style: "margin:4px 0" }, "Typed under Other (30 days, newest first): " + typed.slice(0, 8).join(" | ") + (typed.length > 8 ? " | and " + (typed.length - 8) + " more" : "") + ".") : null,
+      el("p", { style: "margin:4px 0" }, el("a", { href: ANALYTICS_LINKS[site], target: "_blank", rel: "noopener" }, "Open Google Analytics for visits and traffic")));
+  };
+  const askS = x => (x.extra && (x.extra.interest || x.extra["session-type"])) || ""; askS.label = "Most interested in";
+  const askB = x => (x.extra && x.extra.plan) || ""; askB.label = "Plans they already pay for";
+  return el("details", { class: "card", open: "" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Results by website"),
+    el("p", { class: "muted", style: "margin:8px 0" }, "Counts use the last 300 website messages and waitlist sign-ups."),
+    block("business", "Business site (biz.aiwithrobert.com)", "feasibility checks", x => x.extra && x.extra.kind === "feasibility", askB),
+    block("seniors", "Seniors site (seniors.aiwithrobert.com)", "contact messages", () => true, askS));
+}
+/* Website analytics screen: one-tap links into the shared GA4 property (539541576) for both sites. GA cannot be filtered by site from a link, so each
+   site also has a field for YOUR saved view (a GA4 report with the Site filter, saved once) kept on this device. */
+const GA_BASE = "https://analytics.google.com/analytics/web/#/p539541576/";
+const GA_LINKS = [["Realtime: who is on the site now", "realtime/overview"], ["Traffic sources", "reports/explorer?r=lifecycle-traffic-acquisition-v2"], ["Most viewed pages", "reports/explorer?r=all-pages-and-screens"], ["Events: form submits, phone, email, booking clicks", "reports/explorer?r=all-events"], ["Home", "reports/intelligenthome"]];
+function gaSaved() { try { const o = JSON.parse(localStorage.getItem("tk-ga-saved") || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
+function gaSave(site, v) { try { const o = gaSaved(); o[site] = v; localStorage.setItem("tk-ga-saved", JSON.stringify(o)); } catch (e) {} }
+/* Own anonymous counters (table site_hits, migration/site_hits.sql; the sites send them with js/hits.js): visits, page views, clicks and sources per site. */
+const MET_SITES = [["business", "Business site (biz.aiwithrobert.com)"], ["seniors", "Seniors site (seniors.aiwithrobert.com)"], ["hub", "Hub (aiwithrobert.com)"]];
+const MET_EVENTS = { feasibility_submit: "Feasibility checks", generate_lead: "Contact messages", phone_click: "Phone taps", email_click: "Email taps", booking_click: "Booking taps", brand_card_click: "Hub card taps" };
+async function metLoad() {
+  const m = S.met || (S.met = { status: "idle", rows: [], days: 7, msg: "" });
+  if (S.auth.status !== "in" || m.status === "loading") return; m.status = "loading";
+  const since = new Date(Date.now() - 95 * 864e5).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  const r = await sbReq("GET", "site_hits?select=day,site,kind,name,source,n&day=gte." + since + "&order=day.desc&limit=5000");
+  if (r.ok && Array.isArray(r.json)) { m.rows = r.json; m.status = "ok"; m.msg = ""; } else { m.status = "error"; m.msg = r.status === 404 || (r.json && /does not exist|schema cache|PGRST20/i.test(JSON.stringify(r.json))) ? "Run migration/site_hits.sql in Supabase first." : capErr(r); }
+  if (S.screen === "analytics" || S.screen === "home") render();
+}
+function metricsBlock() {
+  const m = S.met || (S.met = { status: "idle", rows: [], days: 7, msg: "" });
+  const seg = el("div", { style: "display:flex;gap:8px;margin:6px 0 10px" }, ...[7, 30, 90].map(d => el("button", { class: "btn sm" + (m.days === d ? " primary" : ""), onclick: () => { m.days = d; render(); } }, d + " days")));
+  const head = [el("h2", { style: "margin-top:0" }, "Visits by website"), el("p", { class: "muted", style: "margin:0 0 4px" }, "Anonymous counters kept by the sites themselves: no cookies, no IP addresses. Numbers can differ a little from Google Analytics."), seg];
+  if (m.status === "loading" || m.status === "idle") return el("div", { class: "card" }, ...head, el("p", { class: "muted" }, "Loading..."));
+  if (m.status === "error") return el("div", { class: "card" }, ...head, el("p", { role: "alert", style: "color:#B42318" }, m.msg), el("button", { class: "btn sm", onclick: () => { m.status = "idle"; metLoad(); render(); } }, "Try again"));
+  const cut = new Date(Date.now() - (m.days - 1) * 864e5).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  const top = (rows, f, n, blank) => { const g = {}; rows.forEach(x => { const k = f(x) || blank; g[k] = (g[k] || 0) + x.n; }); return Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, n).map(k => k + " (" + g[k] + ")").join(", "); };
+  const sum = rows => rows.reduce((a, x) => a + x.n, 0);
+  return el("div", { class: "card" }, ...head, ...MET_SITES.map(([id, name]) => {
+    const rows = m.rows.filter(x => x.site === id && x.day >= cut), vis = rows.filter(x => x.kind === "visit"), vw = rows.filter(x => x.kind === "view"), ev = rows.filter(x => x.kind === "event");
+    const evs = {}; ev.forEach(x => { const b = x.name.split(":")[0]; evs[b] = (evs[b] || 0) + x.n; });
+    const evT = Object.keys(evs).sort((a, b) => evs[b] - evs[a]).map(k => (MET_EVENTS[k] || k) + " " + evs[k]).join(", ");
+    return el("div", { style: "margin:10px 0 0;padding-top:8px;border-top:1px solid #d9dee5" },
+      el("p", { style: "margin:0;font-weight:700;color:var(--navy)" }, name),
+      el("p", { style: "margin:4px 0" }, el("strong", null, sum(vis) + " "), "visits, ", el("strong", null, sum(vw) + " "), "page views"),
+      evT ? el("p", { style: "margin:4px 0" }, "Actions: " + evT + ".") : null,
+      vw.length ? el("p", { class: "muted", style: "margin:4px 0" }, "Top pages: " + top(vw, x => x.name, 5, "/") + ".") : null,
+      vis.length ? el("p", { class: "muted", style: "margin:4px 0" }, "Where visits came from: " + top(vis, x => x.source, 4, "direct") + ".") : el("p", { class: "muted", style: "margin:4px 0" }, "No visits counted in this period yet."));
+  }), el("p", { class: "muted", style: "margin:10px 0 0;font-size:13px" }, "To keep your own visits out of these counts and out of Google Analytics, open each site once with ?countme=1 at the end of the address (for example seniors.aiwithrobert.com/?countme=1) on each device you use. ?countme=0 turns counting back on."));
+}
+function analyticsScreen() {
+  const saved = gaSaved(), card = (site, name, siteVal) => {
+    const inp = el("input", { type: "url", maxlength: "600", value: saved[site] || "", placeholder: "Paste your saved " + name + " report link", "aria-label": "Saved " + name + " analytics link", onchange: e => { const v = e.target.value.trim().replace(/^https:\/\/datastudio\.google\.com\//, "https://lookerstudio.google.com/"); gaSave(site, /^https:\/\/(analytics|lookerstudio)\.google\.com\//.test(v) ? v : ""); render(); } });
+    return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, name),
+      saved[site] ? el("a", { class: "btn primary", style: "display:block;text-align:center;margin-bottom:8px", href: saved[site], target: "_blank", rel: "noopener" }, "Open my saved " + name + " view") : null,
+      ...GA_LINKS.map(l => el("a", { class: "btn sm", style: "display:block;margin:6px 0;text-align:left", href: GA_BASE + l[1], target: "_blank", rel: "noopener" }, l[0])),
+      el("p", { class: "muted", style: "margin:10px 0 4px" }, "Your saved view: in Google Analytics open a report, add a filter or comparison where Site = " + siteVal + ", then copy the page address and paste it here (kept on this device only)."), inp);
+  };
+  return shell(el("h1", null, "Website metrics and analytics"),
+    metricsBlock(),
+    el("p", { class: "muted" }, "Google Analytics has the fuller picture (searches, devices, cities). All sites report to one property. Lead counts per site are on the Leads screen."),
+    card("business", "Business site", "business"), card("seniors", "Seniors site", "seniors"),
+    el("p", { class: "muted" }, "Tip: Realtime shows the Site name next to each event when you tap an event name."),
+    el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
+}
+/* Where website feasibility checks came from: groups the saved "Came from" (utm_source/utm_campaign) of each check, e.g.
+   "linkedin/issue-2026-12-d2" = LinkedIn follow-up 2 of the December 2026 issue; "-fr" = French post; "imetrobert-blog/issue-2026-12" = the
+   button inside the issue itself. Blank = direct visit. Counts checks, calls booked (or further) and won, from the lead's pipeline stage. */
+function leadSources() {
+  const rows = (S.cap.inq || []).filter(x => x.site === "business" && x.extra && x.extra.kind === "feasibility");
+  if (!rows.length) return null;
+  const recs = Store.all(), far = ["booked", "proposal", "won", "after"], g = {};
+  rows.forEach(x => {
+    const raw = String(x.extra.source || "").toLowerCase(), m = raw.match(/^([a-z0-9_-]+)\/(issue-\d{4}-\d{2})(?:-(d\d|fr|related))?/), tq = raw.match(/^qr\/talk-([a-z0-9-]+)/), rc = raw.match(/^referral\/([a-z0-9-]+)/);
+    const chan = m ? m[1] : (raw.split("/")[0] || "direct"), issue = m ? m[2].replace("issue-", "") : "", part = m && m[3] ? m[3] : tq ? "talk:" + tq[1] : rc ? "ref:" + rc[1] : "";
+    const key = chan + "|" + issue + "|" + part, r = recs.find(r => r.id === "wf-" + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60)), stt = r && r.lead ? r.lead.status : "";
+    const o = g[key] || (g[key] = { chan, issue, part, n: 0, booked: 0, won: 0 });
+    o.n++; if (far.includes(stt)) o.booked++; if (stt === "won" || stt === "after") o.won++;
+  });
+  const list = Object.values(g).sort((a, b) => b.n - a.n), byChan = {};
+  list.forEach(o => { byChan[o.chan] = (byChan[o.chan] || 0) + o.n; });
+  const label = o => (o.chan === "imetrobert-blog" ? (o.part === "related" ? "Inside the issue" : "Button inside the issue") : o.chan === "linkedin" ? "LinkedIn" + (o.part === "fr" ? " (French post)" : o.part === "related" ? " (related reading links)" : o.part ? " (follow-up " + o.part.slice(1) + ")" : "") : o.chan === "direct" ? "Direct visit or unknown" : o.part.indexOf("ref:") === 0 ? "Referral: " + (((c => c ? refPerson(c) : "")(Store.all().find(y => y.lead && y.lead.code === o.part.slice(4)))) || o.part.slice(4)) : o.part.indexOf("talk:") === 0 ? "Talk QR: " + (((S.talks && S.talks.rows.find(r => r.d.slug === o.part.slice(5))) || { d: {} }).d.title || o.part.slice(5)) : o.chan) + (o.issue ? " - issue " + o.issue : "");
+  return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Where leads come from (" + rows.length + " website checks)"),
+    el("p", { class: "muted", style: "margin:8px 0" }, "By channel: " + Object.keys(byChan).sort((a, b) => byChan[b] - byChan[a]).map(k => k + " " + byChan[k]).join(", ") + ". Uses the last 300 website messages."),
+    ...list.map(o => el("p", { style: "margin:4px 0" }, el("strong", null, o.n + " "), label(o), o.booked ? " - " + o.booked + " booked or further" : "", o.won ? ", " + o.won + " won" : "")));
+}
+/* LEAD ORIGINS: every lead (both brands, archived too) grouped by where it came from: referral, a pitch you sent, a talk QR code, LinkedIn,
+   the blog, the website, the waitlist, or added by hand. Counts how many were reached (Invited to call or beyond), booked (call or session
+   booked or beyond) and won. Display only; reads the leads already saved. Recipe "Lead origins" in docs/common-edits.md. */
+const LO_ENG = ["contacted", "booked", "proposal", "won", "after"], LO_BOOK = ["booked", "proposal", "won", "after"], LO_WON = ["won", "after"];
+function leadOriginOf(r) {
+  if (leadReferrer(r)) return "Referral";
+  if (r.lead && r.lead.pitch) return "Pitch I sent";
+  const x = leadInquiry(r), src = x && x.extra ? String(x.extra.source || "").toLowerCase().split("/")[0] : "";
+  if (src === "qr") return "Talk QR code";
+  if (src === "linkedin") return "LinkedIn";
+  if (src === "imetrobert-blog") return "The blog";
+  if (/^wl-/.test(r.id)) return "Waitlist sign-up";
+  if (/^(wf|iq)-/.test(r.id)) return "Website";
+  return "Added by hand";
+}
+function leadOrigins() {
+  const recs = Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).filter(r => r.lead);
+  if (!recs.length) return null;
+  const g = {};
+  recs.forEach(r => {
+    const b = r.brand === "seniors" ? "Seniors" : "Business", o = leadOriginOf(r), s = r.lead.status || "new", e = g[b + "|" + o] || (g[b + "|" + o] = { b, o, n: 0, eng: 0, bk: 0, wn: 0 });
+    e.n++; if (LO_ENG.includes(s)) e.eng++; if (LO_BOOK.includes(s)) e.bk++; if (LO_WON.includes(s)) e.wn++;
+  });
+  const brands = ["Business", "Seniors"].filter(b => Object.values(g).some(e => e.b === b));
+  return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Which origin turns into clients (" + recs.length + " leads)"),
+    el("p", { class: "muted", style: "margin:8px 0" }, "Every lead by where it came from: how many you reached, how many booked a call or session, how many you won. With only a few leads in a row, treat it as a hint, not a result."),
+    ...brands.map(b => el("div", { style: "margin:8px 0" }, el("strong", null, b),
+      ...Object.values(g).filter(e => e.b === b).sort((x, y) => y.wn - x.wn || y.bk - x.bk || y.n - x.n).map(e =>
+        el("p", { style: "margin:4px 0" }, el("strong", null, e.n + " "), e.o + " - " + e.eng + " reached, " + e.bk + " booked, " + e.wn + " won")))));
+}

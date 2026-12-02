@@ -1,0 +1,220 @@
+[index.html lines 2307-2525; generated piece, edit index.html itself]
+async function inqAutoLeads() {
+  const caps = loadCaps(), fresh = (S.cap.inq || []).filter(x => x.status === "new"), todo = fresh.filter(x => x.site === "business" && x.extra && x.extra.kind === "feasibility");
+  let made = 0;
+  /* Older website checks got a short note: refresh those (only if the note is still the untouched automatic one). */
+  (S.cap.inq || []).filter(x => x.site === "business" && x.extra && x.extra.kind === "feasibility").forEach(x => {
+    const r = Store.all().find(r => r.id === "wf-" + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60));
+    if (!r || !r.lead || !/^Website feasibility check[^\n]*?\. Plan: [^\n.]*\.( Came from: [^\n]*\.)?$/.test(r.lead.note || "")) return;
+    const tool = ["chatgpt", "claude", "gemini", "copilot"].find(k => x.extra["tool_" + k]) || "all";
+    r.lead.note = feasNote(x, tool); r.updated = Date.now();
+    if (Store.upsert(r)) Cloud.push(r);
+  });
+  for (const x of fresh.filter(x => !todo.includes(x))) { /* plain contact-form message (Seniors site today) -> New lead */
+    const id = "iq-" + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60), brand = x.site === "seniors" ? "seniors" : "business", ex = x.extra || {}, now = Date.parse(x.created_at) || Date.now();
+    if (!Store.all().some(r => r.id === id)) {
+      const what = ex["session-type"] || ex.interest || "";
+      const rec = { id, brand, sel: [BASE[brand]], typeId: BASE[brand], lang: x.language === "fr" ? "fr" : "en", name: (x.organization || x.name || "Website message").slice(0, 80), created: now, updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {}, feas: null,
+        lead: { status: "new", contact: [x.organization ? x.name : "", x.email, x.phone].filter(Boolean).join(" · ").slice(0, 120), follow: "", note: ("From the website contact form." + (what ? " Interested in: " + what + "." : "") + (ex.source ? " Came from: " + ex.source + "." : "") + (x.message ? " " + x.message : "")).slice(0, 1500), hist: {}, at: now } };
+      if (!Store.upsert(rec)) continue;
+      Cloud.push(rec); const u = unseenLeads(); u.push(id); unseenLeadsSet(u); made++;
+    }
+    const q = await sbReq("PATCH", "site_inquiries?id=eq." + encodeURIComponent(x.id), { status: "contacted" }, "return=minimal");
+    if (q.ok) x.status = "contacted";
+  }
+  for (const x of todo) {
+    const ex = x.extra, id = "wf-" + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+    if (!Store.all().some(r => r.id === id)) {
+      const ts0 = ex.team_size || "", users = ts0 === "1" ? 1 : ts0 === "2-5" ? 5 : ts0 === "6-20" ? 20 : /^21/.test(ts0) ? 21 : 1;
+      const tool = ["chatgpt", "claude", "gemini", "copilot"].find(k => ex["tool_" + k]) || "all";
+      let reqs = Object.keys(INQ_NEED).filter(k => ex[k]).map(k => INQ_NEED[k]);
+      if (ex.personal_info === "yes" || ex.personal_info === "not-sure") reqs.push("priv");
+      if (users >= 2) reqs.push("team");
+      reqs = caps.reqs.map(r => r.id).filter(i => reqs.includes(i));
+      const now = Date.parse(x.created_at) || Date.now();
+      const rec = { id, brand: "business", sel: [BASE.business], typeId: BASE.business, lang: x.language === "fr" ? "fr" : "en", name: (x.organization || x.name || "Website check").slice(0, 80), created: now, updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {},
+        feas: { tool, reqs, users, flows: 1, assess: false, train: 0, request: (x.message || "").slice(0, 600), verdict: tool === "all" ? "" : fxEval(caps, tool, reqs).overall, verified: caps.verified, saved: now },
+        lead: { status: ex.capacity === "yes" ? "waiting" : "checked", contact: [x.organization ? x.name : "", x.email, x.phone].filter(Boolean).join(" · ").slice(0, 120), follow: "", note: feasNote(x, tool),
+          hist: ex.capacity === "yes" ? { new: { d: now, how: "auto" }, checked: { d: now, how: "auto" } } : { new: { d: now, how: "auto" } }, at: now } };
+      if (!Store.upsert(rec)) continue;
+      Cloud.push(rec); const u = unseenLeads(); u.push(id); unseenLeadsSet(u); made++;
+    }
+    const r = await sbReq("PATCH", "site_inquiries?id=eq." + encodeURIComponent(x.id), { status: "contacted" }, "return=minimal");
+    if (r.ok) x.status = "contacted";
+  }
+  if (made && ["inq", "home", "leads", "feas"].includes(S.screen)) render();
+  if (S.cap.wlStatus === "ok") wlAutoLeads(); /* after the checks, so a waitlisted check is matched by email and not doubled */
+}
+/* Waitlist sign-ups become "On waitlist" leads. The row stays New in its table until the follow-up is sent.
+   Skipped when a lead with the same email already exists (for example a feasibility check done at capacity). */
+function wlAutoLeads() {
+  if (S.cap.inqStatus !== "ok") return; /* wait until the checks were turned into leads */
+  let made = 0;
+  (S.cap.wl || []).filter(x => x.status === "new").forEach(x => {
+    const id = "wl-" + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60), e = String(x.email || "").toLowerCase(), all = Store.all();
+    if (all.some(r => r.id === id) || (e && all.some(r => r.lead && (r.lead.contact || "").toLowerCase().includes(e)))) return;
+    const brand = x.site === "seniors" ? "seniors" : "business", now = Date.parse(x.created_at) || Date.now();
+    const rec = { id, brand, sel: [BASE[brand]], typeId: BASE[brand], lang: x.language === "fr" ? "fr" : "en", name: (x.organization || x.name || "Waitlist").slice(0, 80), created: now, updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {}, feas: null,
+      lead: { status: "waiting", contact: [x.organization ? x.name : "", x.email, x.phone].filter(Boolean).join(" · ").slice(0, 120), follow: "", note: ("From the waitlist" + (x.services && x.services.length ? ". Interested in: " + x.services.join(", ") : "") + ".").slice(0, 500), hist: {}, at: now } };
+    if (Store.upsert(rec)) { Cloud.push(rec); const u = unseenLeads(); u.push(id); unseenLeadsSet(u); made++; }
+  });
+  if (made && ["home", "leads", "feas"].includes(S.screen)) render();
+}
+async function inqSet(id, status) {
+  const r = await sbReq("PATCH", "site_inquiries?id=eq." + encodeURIComponent(id), { status }, "return=minimal");
+  if (r.ok) { const x = (S.cap.inq || []).find(y => y.id === id); if (x) x.status = status; } else S.cap.inqMsg = "Not saved. " + capErr(r);
+  render();
+}
+async function inqDelete(x) {
+  if (!confirm("Delete this entry permanently? Use this only for test entries. For real people, use Archive.\n\n" + x.name + (x.organization ? " (" + x.organization + ")" : ""))) return;
+  const r = await sbReq("DELETE", "site_inquiries?id=eq." + encodeURIComponent(x.id), null, "return=minimal");
+  if (r.ok) { S.cap.inq = (S.cap.inq || []).filter(y => y.id !== x.id); S.cap.inqMsg = "Entry deleted."; } else S.cap.inqMsg = "Not deleted. " + capErr(r);
+  render();
+}
+function inqToLead(x) {
+  const brand = x.site === "seniors" ? "seniors" : "business", ex = x.extra || {};
+  const rec = { id: newId(), brand, sel: [BASE[brand]], typeId: BASE[brand], lang: x.language === "fr" ? "fr" : "en", name: (x.organization || x.name).slice(0, 80), created: Date.now(), updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {}, feas: null,
+    lead: { status: "new", contact: [x.organization ? x.name : "", x.email, x.phone].filter(Boolean).join(" · ").slice(0, 120), follow: "", note: ("From the contact form" + (ex.interest || ex["session-type"] ? ". Interested in: " + (ex.interest || ex["session-type"]) : "") + (x.message ? ". " + x.message : "")).slice(0, 500) } };
+  if (Store.upsert(rec)) { Cloud.push(rec); S.cap.inqMsg = "Lead created for " + rec.name + ". Find it under Leads."; inqSet(x.id, "contacted"); } else { S.cap.inqMsg = "Could not save the lead on this device."; render(); }
+}
+/* Business inquiry to a pre-filled Feasibility check (same mapping as pasting the email). */
+function inqToFeas(x) {
+  const ex = x.extra || {}, ts = ex.team_size || "";
+  applyInquiry({ name: x.name, company: x.organization, email: x.email, phone: x.phone, message: (x.message || "").slice(0, 600),
+    users: ts === "1" ? 1 : ts === "2-5" ? 5 : ts === "6-20" ? 20 : /^21/.test(ts) ? 21 : 0, teamSet: !!ts, personal: ex.personal_info === "yes" || ex.personal_info === "not-sure",
+    tools: ["chatgpt", "claude", "gemini", "copilot"].filter(t => ex["tool_" + t]), reqs: Object.keys(INQ_NEED).filter(k => ex[k]).map(k => INQ_NEED[k]) });
+  S.fx.msg = "Filled from the inquiry. Check it below, then tap Save this check to add it to Leads."; S.screen = "feas"; render(); window.scrollTo(0, 0);
+}
+function wlToFeas(x) {
+  const sv = x.services && x.services.length ? x.services.join(", ") : "";
+  applyInquiry({ name: x.name, company: x.organization, email: x.email, phone: x.phone, message: sv ? ("Interested in: " + sv).slice(0, 600) : "", users: 0, teamSet: false, personal: false, tools: [], reqs: [] });
+  S.lead.note = "From the waitlist" + (sv ? ". Interested in: " + sv : "") + ".";
+  S.fx.msg = "Filled from the waitlist entry. It has no team size, plan or needs, so tick those below, then tap Save this check to add it to Leads."; S.screen = "feas"; render(); window.scrollTo(0, 0);
+}
+function leadToFeas(rec) {
+  openSession(rec);
+  S.fx = Object.assign({ tool: "claude", users: 5, flows: 1 }, { reqs: [], request: ((rec.lead && rec.lead.note) || "").slice(0, 600), msg: "Opened the lead for " + (rec.name || "this contact") + ". Tick the plan and needs below, then tap Save this check.", imp: "", flows: 0, assess: false, train: 0 });
+  S.screen = "feas"; render(); window.scrollTo(0, 0);
+}
+function savedContacts() {
+  const out = [], bz = x => x.site !== "seniors" && x.status !== "archived";
+  Store.all().filter(r => r.brand === "business" && !r.feas && r.lead && !r.lead.archived).forEach(r => out.push({ kind: "Lead", name: r.name || "(no name)", sub: (r.lead.contact || "").slice(0, 60), t: r.updated || r.created || 0, go: () => leadToFeas(r) }));
+  return out.sort((a, b) => b.t - a.t);
+}
+function contactPicker() {
+  const all = savedContacts(), loading = S.cap.inqStatus === "loading" || S.cap.wlStatus === "loading";
+  const box = el("div", null), q = el("input", { type: "search", placeholder: "Search saved contacts", "aria-label": "Search saved contacts", style: "margin:0 0 8px" });
+  const draw = () => {
+    const t = q.value.trim().toLowerCase(), m = all.filter(c => !t || (c.name + " " + c.sub + " " + c.kind).toLowerCase().includes(t)), shown = m.slice(0, 25);
+    box.replaceChildren(...(shown.length ? shown.map(c => el("button", { class: "btn", style: "display:block;width:100%;text-align:left;margin:0 0 6px", onclick: c.go },
+      el("strong", null, c.name), " ", el("span", { class: "muted" }, c.kind + (c.sub ? " \u00B7 " + c.sub : "") + (c.t ? " \u00B7 " + new Date(c.t).toLocaleDateString() : "")))) : [el("p", { class: "muted" }, loading ? "Loading saved contacts\u2026" : "No Business contacts to import yet.")]),
+      ...(m.length > shown.length ? [el("p", { class: "muted" }, "Showing " + shown.length + " of " + m.length + ". Type to narrow the list.")] : []));
+  };
+  q.oninput = draw; draw();
+  return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "Start from a saved contact"),
+    el("p", { class: "muted" }, "Pick a Business lead that has no feasibility check yet. Its name and contact details are filled in."),
+    all.length > 6 ? q : null, box);
+}
+function inqScreen() {
+  const all = S.cap.inq || [], f = S.cap.inqFilter, list = all.filter(x => f === "all" ? x.status !== "archived" : f === "archived" ? x.status === "archived" : x.status === "new");
+  const filt = el("div", { class: "seg dark", role: "group", "aria-label": "Filter inquiries", style: "margin:0 0 12px" }, [["new", "New (" + all.filter(x => x.status === "new").length + ")"], ["all", "All"], ["archived", "Archived"]].map(([k, n]) => el("button", { "aria-pressed": String(f === k), onclick: () => { S.cap.inqFilter = k; render(); } }, n)));
+  const cards = list.map(x => {
+    const ex = x.extra || {}, bits = Object.keys(ex).filter(k => INQ_LABEL[k]).map(k => INQ_LABEL[k] + ": " + ex[k]);
+    const tools = ["chatgpt", "claude", "gemini", "copilot"].filter(t => ex["tool_" + t]), needs = Object.keys(INQ_NEED).filter(k => ex[k]).map(k => INQ_NEED[k]);
+    return el("div", { class: "card", style: "border-left:8px solid " + (x.site === "seniors" ? brandFor("seniors").colors.blue : brandFor("business").colors.blue) },
+      el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" }, el("strong", { style: "flex:1" }, x.name + (x.organization ? " · " + x.organization : "")), el("span", { class: "vd " + (x.status === "new" ? "partial" : "unknown") }, x.status)),
+      el("p", { class: "muted", style: "margin:2px 0" }, (x.site === "seniors" ? "Seniors" : "Business") + " · " + capFmt(x.created_at) + " · " + x.language.toUpperCase()),
+      el("p", { style: "margin:4px 0" }, el("a", { href: "mailto:" + x.email }, x.email), x.phone ? [" · ", el("a", { href: "tel:" + x.phone }, x.phone)] : null),
+      bits.length ? el("p", { class: "muted", style: "margin:2px 0" }, bits.join(" · ")) : null,
+      tools.length ? el("p", { class: "muted", style: "margin:2px 0" }, "Pays for: " + tools.join(", ")) : null,
+      needs.length ? el("p", { class: "muted", style: "margin:2px 0" }, "Needs ticked: " + needs.length) : null,
+      x.message ? el("p", { style: "margin:6px 0;white-space:pre-wrap" }, x.message) : null,
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" },
+        x.site === "business" ? el("button", { class: "btn sm primary", style: "margin:0;width:auto", onclick: () => inqToFeas(x) }, "Start feasibility check") : null,
+        el("button", { class: "btn sm" + (x.site === "business" ? "" : " primary"), style: "margin:0;width:auto", onclick: () => inqToLead(x) }, "Make a lead"),
+        x.status !== "contacted" ? el("button", { class: "btn sm", style: "margin:0;width:auto", onclick: () => inqSet(x.id, "contacted") }, "Mark contacted") : null,
+        x.status !== "archived" ? el("button", { class: "btn sm", style: "margin:0;width:auto", onclick: () => inqSet(x.id, "archived") }, "Archive") : el("button", { class: "btn sm", style: "margin:0;width:auto", onclick: () => inqSet(x.id, "new") }, "Restore"),
+        el("button", { class: "btn sm", style: "margin:0;width:auto;color:#9A1C1C;border-color:#9A1C1C", onclick: () => inqDelete(x) }, "Delete (tests only)")));
+  });
+  const sfi = searchable("inq", list, cards, x => [x.name, x.organization, x.email, x.phone, x.message, x.site, Object.values(x.extra || {}).join(" ")].join(" "), x => ts(x), x => x.site, ["inquiry", "inquiries"]);
+  return shell(inboxTabs("inq"), el("h1", null, "Inquiries"),
+    el("div", { class: "note" }, "Contact-form submissions from both sites (a copy of what is emailed to you). Archive hides an entry and keeps it. Delete erases it for good, so use it only for test entries."),
+    S.cap.inqMsg ? el("div", { class: "note", role: "status" }, S.cap.inqMsg) : null,
+    S.cap.inqStatus === "loading" ? el("p", { class: "muted" }, "Loading...") : null,
+    S.cap.inqStatus === "error" ? el("button", { class: "btn", onclick: () => { S.cap.inqStatus = "idle"; inqLoad(); } }, "Try again") : null,
+    filt, sfi.bar, cards.length ? sfi.box : (S.cap.inqStatus === "ok" ? el("p", { class: "muted" }, "Nothing here.") : null),
+    el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
+}
+/* Paste the formsubmit.co email from the Business contact form to fill a Feasibility check and a lead. Field names are fixed by the form (see the biz repo CLAUDE.md). */
+const INQ_NEED = { need_writing: "write", need_documents: "files", need_reuse: "reuse", need_own_data: "own", need_schedule: "sched", need_automatic: "auto", need_images: "img", need_office_files: "office", need_research: "web" };
+const INQ_KEYS = ["name", "email", "phone", "company", "team_size", "personal_info", "message", "tool_chatgpt", "tool_claude", "tool_gemini", "tool_copilot", "tool_none", "tool_unsure"].concat(Object.keys(INQ_NEED));
+function parseInquiry(text) {
+  const lines = String(text || "").replace(/\r/g, "").split("\n").map(x => x.replace(/ /g, " ").trim());
+  const out = {}; let cur = null, hits = 0;
+  const push = v => { if (cur === null || v === "") return; out[cur] = out[cur] ? out[cur] + "\n" + v : v; };
+  for (const ln of lines) {
+    if (/powered by|formsubmit|unsubscribe|^_(subject|template|captcha|next)/i.test(ln)) { cur = null; continue; }
+    const m = ln.match(/^([a-z_]+)\s*(?::|\t)\s*(.*)$/i), bare = INQ_KEYS.includes(ln.toLowerCase()) ? ln.toLowerCase() : null;
+    if (m && INQ_KEYS.includes(m[1].toLowerCase())) { cur = m[1].toLowerCase(); if (!(cur in out)) out[cur] = ""; hits++; push(m[2].trim()); }
+    else if (bare) { cur = bare; if (!(cur in out)) out[cur] = ""; hits++; }
+    else push(ln);
+  }
+  if (hits < 2) return null;
+  const on = k => k in out && !/^(off|no|false|0)$/i.test(out[k].trim());
+  const ts = (out.team_size || "").replace(/\s/g, "");
+  const users = ts === "1" ? 1 : ts === "2-5" ? 5 : ts === "6-20" ? 20 : /^21/.test(ts) ? 21 : 0;
+  const pi = (out.personal_info || "").trim().toLowerCase();
+  return { name: (out.name || "").split("\n")[0].slice(0, 80), company: (out.company || "").split("\n")[0].slice(0, 80), email: (out.email || "").split("\n")[0], phone: (out.phone || "").split("\n")[0],
+    message: (out.message || "").trim().slice(0, 600), users, teamSet: ts !== "", personal: /^(yes|oui)/.test(pi) || /not|sure/.test(pi),
+    tools: ["chatgpt", "claude", "gemini", "copilot"].filter(t => on("tool_" + t)), reqs: Object.keys(INQ_NEED).filter(k => on(k)).map(k => INQ_NEED[k]) };
+}
+function applyInquiry(o) {
+  if (S.feasSaved) { S.sid = null; S.feasSaved = null; S.lead = null; lastSaved = ""; }
+  const f = S.fx;
+  S.name = (o.company || o.name || "").slice(0, 80);
+  f.request = o.message;
+  const reqs = o.reqs.slice();
+  if (o.personal) reqs.push("priv");
+  if (o.users >= 2) reqs.push("team");
+  f.reqs = CAPS_BUILTIN.reqs.map(r => r.id).filter(id => reqs.includes(id));
+  if (o.users) f.users = o.users;
+  if (o.tools.length === 1) f.tool = o.tools[0]; else if (o.tools.length > 1) f.tool = "all";
+  S.lead = { status: "new", contact: [o.company && o.name ? o.name : "", o.email, o.phone].filter(Boolean).join(" · ").slice(0, 120), follow: "", note: "From the contact form." + (o.tools.length ? " Pays for: " + o.tools.join(", ") + "." : "") };
+}
+/* Optional: discovery-call transcript to a ready-made prompt for a free AI chat, then paste its JSON reply back to tick needs. No API; the AI step is copy/paste. */
+function fxCallPrompt(caps, transcript) {
+  return [
+    "You are helping a Montreal AI consultant prepare a quote after a 15-minute discovery call with a small business. Read the transcript at the end. Use ONLY what the client actually said or clearly implied. Never guess, never add needs they did not mention.",
+    "Reply with ONLY one JSON object in a single code block and no other text, in English even if the call was in French. " + JSON_RULES,
+    '{"needs":["need ids"],"evidence":{"need id":"short quote or paraphrase, under 15 words"},"users":0,"workflows":0,"tools":["chatgpt|claude|gemini|copilot"],"summary":"two sentences on what the client wants","questions":["things still unclear or that must be confirmed"],"notes":"anything they asked for that a paid chat AI plan may not be able to do"}',
+    "Allowed need ids (use only these): " + caps.reqs.map(r => r.id + " = " + r.label).join("; ") + ".",
+    "Rules: users = how many people would use it (0 if not said). workflows = how many separate repeatable tasks they described (0 if not said). tools = paid AI plans they say they already have (chatgpt, claude, gemini, copilot), otherwise an empty list. Use the need priv only if they mention client or customer personal information. Do not mention prices.",
+    "TRANSCRIPT:",
+    transcript
+  ].join("\n\n");
+}
+function parseCallReply(text, caps) {
+  let o; try { o = readAiJson(text); } catch (e) { return { error: e.message }; }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return { error: "That reply is not the expected object." };
+  const ids = caps.reqs.map(r => r.id), arr = v => Array.isArray(v) ? v : [], str = (v, n) => typeof v === "string" ? v.trim().slice(0, n) : "", int = (v, max) => { const n = Math.round(Number(v)); return n > 0 && n <= max ? n : 0; };
+  const needs = arr(o.needs).filter(x => ids.includes(x)).filter((x, i, a) => a.indexOf(x) === i);
+  const ev = o.evidence && typeof o.evidence === "object" && !Array.isArray(o.evidence) ? o.evidence : {};
+  return { needs, evidence: needs.map(id => ({ id, label: caps.reqs.find(r => r.id === id).label, quote: str(ev[id], 120) })), users: int(o.users, 300), flows: int(o.workflows, 50),
+    tools: arr(o.tools).filter(t => ["chatgpt", "claude", "gemini", "copilot"].includes(t)).filter((x, i, a) => a.indexOf(x) === i), summary: str(o.summary, 300),
+    questions: arr(o.questions).map(q => str(q, 150)).filter(Boolean).slice(0, 5), notes: str(o.notes, 200) };
+}
+function applyCallReply(c) {
+  const f = S.fx, order = CAPS_BUILTIN.reqs.map(r => r.id);
+  f.reqs = order.filter(id => f.reqs.includes(id) || c.needs.includes(id));
+  if (c.users) f.users = c.users;
+  if (c.flows) f.flows = c.flows;
+  if (c.tools.length === 1) f.tool = c.tools[0]; else if (c.tools.length > 1) f.tool = "all";
+  if (c.summary) f.request = ((f.request ? f.request + "\n" : "") + "Call: " + c.summary).slice(0, 600);
+  const extra = c.questions.concat(c.notes ? ["Check: " + c.notes] : []);
+  if (extra.length) { S.lead = Object.assign({ status: "new", contact: "", follow: "", note: "" }, S.lead || {}); S.lead.note = ((S.lead.note ? S.lead.note + " " : "") + "Open after call: " + extra.join("; ")).slice(0, 500); }
+  f.callEv = c.evidence;
+}
+const WS_TXT = {
+  en: { need: { write: "Writing: emails, quotes, reports", files: "Summarizing documents, PDFs or spreadsheets", reuse: "Saved prompts my whole team can reuse", own: "Working with my own email, calendar or files", sched: "A task that runs on a schedule", auto: "Something that runs by itself when an email, form or invoice arrives", img: "Creating images or marketing visuals", office: "Ready-made Word, Excel or PowerPoint files", web: "Researching competitors, suppliers or markets", team: "Several people sharing one setup", priv: "Handling customers’ personal information" }, v: { yes: "Yes", partial: "Partly", no: "No", unknown: "Needs a closer look" }, s: { yes: "Your plan can do this today.", partial: "Possible, with conditions or some setup. The specifics are part of a call or the AI Opportunity Assessment.", no: "Not offered by this plan today. There is usually another way to get there, and we can look at it together.", unknown: "I need a closer look before I can confirm this one." }, sAny: { yes: "The common paid plans can do this.", partial: "Possible on some plans, with conditions. Which plan fits you best is part of a call.", no: "Not offered by the common paid plans today. There is usually another way to get there.", unknown: "I need a closer look before I can confirm this one." }, rTitle: "Your preliminary result", rFor: "For your plan: ", rAny: "You do not have a paid plan yet, so this shows what the common paid plans can do.", note: "This is a preliminary result based on public plan information, last verified on ", note2: ". Plans change often, and how to set each item up for your business is not covered here.", nextT: "Next step", next: "Book a free 15-minute call and we will scope what this means for your business. Questions by email are answered within 1 to 2 business days.", book: "Book a 15-minute call", capT: "You are on the waitlist", cap: "I am fully booked right now, so I am not taking calls at the moment. Your result is saved and you have been added to the waitlist. I will contact you as soon as a spot opens." },
+  fr: { need: { write: "Rédaction : courriels, soumissions, rapports", files: "Résumer des documents, des PDF ou des chiffriers", reuse: "Des invites enregistrées que toute mon équipe peut réutiliser", own: "Travailler avec mes propres courriels, mon calendrier ou mes fichiers", sched: "Une tâche qui s’exécute selon un horaire", auto: "Quelque chose qui s’exécute seul à l’arrivée d’un courriel, d’un formulaire ou d’une facture", img: "Créer des images ou des visuels de marketing", office: "Des fichiers Word, Excel ou PowerPoint prêts à utiliser", web: "Faire de la recherche sur des concurrents, des fournisseurs ou des marchés", team: "Plusieurs personnes qui partagent une même configuration", priv: "Traiter des renseignements personnels de clients" }, v: { yes: "Oui", partial: "En partie", no: "Non", unknown: "À vérifier" }, s: { yes: "Votre forfait peut le faire dès aujourd’hui.", partial: "Possible, avec des conditions ou un peu de configuration. Les détails font partie d’un appel ou de l’Évaluation des occasions d’IA.", no: "Ce forfait ne l’offre pas pour l’instant. Il existe habituellement une autre façon d’y arriver, et nous pouvons la regarder ensemble.", unknown: "Je dois regarder de plus près avant de confirmer ce point." }, sAny: { yes: "Les forfaits payants courants peuvent le faire.", partial: "Possible avec certains forfaits, sous conditions. Le choix du forfait qui vous convient fait partie d’un appel.", no: "Les forfaits payants courants ne l’offrent pas pour l’instant. Il existe habituellement une autre façon d’y arriver.", unknown: "Je dois regarder de plus près avant de confirmer ce point." }, rTitle: "Votre résultat préliminaire", rFor: "Pour votre forfait : ", rAny: "Vous n’avez pas encore de forfait payant; voici donc ce que les forfaits payants courants peuvent faire.", note: "Ceci est un résultat préliminaire fondé sur l’information publique des forfaits, vérifiée la dernière fois le ", note2: ". Les forfaits changent souvent, et la façon de mettre chaque élément en place dans votre entreprise n’est pas couverte ici.", nextT: "Prochaine étape", next: "Réservez un appel gratuit de 15 minutes et nous verrons ce que cela représente pour votre entreprise. Je réponds aux questions par courriel dans un délai de 1 à 2 jours ouvrables.", book: "Réserver un appel de 15 minutes", capT: "Vous êtes sur la liste d’attente", cap: "Mon horaire est complet pour le moment; je ne prends donc pas d’appels actuellement. Votre résultat est enregistré et vous avez été ajouté à la liste d’attente. Je vous contacterai dès qu’une place se libère." }
+};

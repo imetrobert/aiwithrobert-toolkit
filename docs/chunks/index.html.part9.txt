@@ -1,0 +1,172 @@
+[index.html lines 1685-1855; generated piece, edit index.html itself]
+const FX_LABEL = { yes: "Yes", partial: "Partly", no: "No", unknown: "Unknown" };
+const FX_MARK = { yes: "✓", partial: "◐", no: "✕", unknown: "?" };
+const okUrl = u => isStr(u) && u.length <= 300 && /^https:\/\/[^\s"<>]+$/.test(u);
+function cleanCaps(raw) {
+  const bad = m => ({ error: m });
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad("Not a capability table.");
+  if (!isStr(raw.verified) || !/^\d{4}-\d{2}-\d{2}$/.test(raw.verified)) return bad('"verified" must be a date like 2026-11-11.');
+  if (!Array.isArray(raw.tools) || !raw.tools.length || raw.tools.length > 8) return bad('"tools" must list 1 to 8 tools.');
+  const tools = [];
+  for (const x of raw.tools) {
+    if (!x || !isStr(x.id) || !/^[a-z0-9_]{1,20}$/.test(x.id) || !isStr(x.name) || !x.name.trim()) return bad("Each tool needs an id and name.");
+    if (tools.some(t => t.id === x.id)) return bad("Duplicate tool id: " + x.id);
+    tools.push({ id: x.id, name: x.name.trim().slice(0, 60), price: isStr(x.price) ? x.price.trim().slice(0, 120) : "", url: okUrl(x.url) ? x.url : "", usd: Array.isArray(x.usd) && x.usd.length === 2 && x.usd.every(n => Number.isFinite(n) && n >= 0 && n <= 500) ? [Math.min(...x.usd), Math.max(...x.usd)] : null, usdSolo: Number.isFinite(x.usdSolo) && x.usdSolo >= 0 && x.usdSolo <= 500 ? x.usdSolo : null, usdNote: isStr(x.usdNote) ? x.usdNote.trim().slice(0, 200) : "" });
+  }
+  if (!raw.cells || typeof raw.cells !== "object") return bad('"cells" is missing.');
+  const cells = {};
+  for (const r of CAPS_BUILTIN.reqs) {
+    cells[r.id] = {};
+    for (const t of tools) {
+      const c = raw.cells[r.id] && raw.cells[r.id][t.id];
+      if (!c) { cells[r.id][t.id] = { v: "unknown", n: "Not in the table. Verify before promising.", s: "", c: "general" }; continue; }
+      if (!FX_V.includes(c.v)) return bad("Bad verdict for " + r.id + " / " + t.id + ' (use yes, partial, no or unknown).');
+      cells[r.id][t.id] = { v: c.v, n: isStr(c.n) ? c.n.trim().slice(0, 300) : "", s: okUrl(c.s) ? c.s : "", c: c.c === "sourced" ? "sourced" : "general" };
+    }
+  }
+  const fx = raw.fx && Number.isFinite(raw.fx.rate) && raw.fx.rate >= 1 && raw.fx.rate <= 2 ? { rate: raw.fx.rate, date: isStr(raw.fx.date) ? raw.fx.date.slice(0, 10) : "" } : CAPS_BUILTIN.fx;
+  return { caps: { verified: raw.verified, fx, tools, reqs: CAPS_BUILTIN.reqs, cells } };
+}
+function normBuiltin() {
+  const cells = {}; for (const r of CAPS_BUILTIN.reqs) { cells[r.id] = {}; for (const t of CAPS_BUILTIN.tools) { const c = CAPS_BUILTIN.cells[r.id][t.id]; cells[r.id][t.id] = { v: c.v, n: c.n || "", s: c.s || "", c: c.c || "general" }; } }
+  return { verified: CAPS_BUILTIN.verified, fx: CAPS_BUILTIN.fx, tools: CAPS_BUILTIN.tools, reqs: CAPS_BUILTIN.reqs, cells };
+}
+function loadCaps() {
+  try { const r = JSON.parse(localStorage.getItem(CAPS_KEY) || "null"); if (r) { const c = cleanCaps(r); if (c.caps) return Object.assign(c.caps, { custom: true }); } } catch (e) {}
+  return normBuiltin();
+}
+function fxEval(caps, toolId, reqIds) {
+  const rows = reqIds.map(id => ({ req: caps.reqs.find(r => r.id === id), cell: caps.cells[id][toolId] })).filter(x => x.req && x.cell);
+  const has = v => rows.some(x => x.cell.v === v);
+  return { rows, overall: has("no") ? "no" : (has("partial") || has("unknown")) ? "partial" : "yes" };
+}
+const CAPS_REFRESH_DAYS = 90;
+const fxAge = caps => { const d = Date.parse(caps.verified + "T00:00:00"); return Number.isFinite(d) ? Math.floor((Date.now() - d) / 86400000) : 999; };
+const FX_PRICE = { assessSmall: 900, assessLarge: 1800, assessSmallMax: 5, workflow: 2000, partialAdd: 500, training: 1500, trainingIncluded: 10, trainingExtra: 100, bundleOff: 0.1 };
+/* Price lines for a proposal: optional assessment, workflows (+ conditions), optional training, and the bundle saving
+   (assessment + 1 workflow + training together get bundleOff, rounded to $50). */
+function fxLines(f, ev) {
+  const n = ev.rows.filter(x => x.cell.v === "partial" || x.cell.v === "unknown").length;
+  const L = { assess: f.assess ? (f.users <= FX_PRICE.assessSmallMax ? FX_PRICE.assessSmall : FX_PRICE.assessLarge) : 0,
+    wf: FX_PRICE.workflow * f.flows, cond: FX_PRICE.partialAdd * n * f.flows, n,
+    train: f.train > 0 ? FX_PRICE.training + FX_PRICE.trainingExtra * Math.max(0, f.train - FX_PRICE.trainingIncluded) : 0, saving: 0 };
+  if (f.assess && f.flows >= 1 && f.train > 0) { const sum = L.assess + FX_PRICE.workflow + L.train; L.saving = sum - Math.round(sum * (1 - FX_PRICE.bundleOff) / 50) * 50; }
+  L.total = L.assess + L.wf + L.cond + L.train - L.saving;
+  return L;
+}
+const money = n => "$" + Math.round(n).toLocaleString("en-CA") + " CAD";
+function fxCost(tool, users, rate) {
+  if (!tool.usd) return null;
+  let lo = tool.usd[0], hi = tool.usd[1];
+  if (users === 1 && tool.usdSolo != null) { lo = hi = tool.usdSolo; }
+  return { lo: lo * users * rate, hi: hi * users * rate, rate, note: tool.usdNote || "" };
+}
+const costText = (c, users) => c ? (c.lo === c.hi ? "about " + money(c.lo) : "about " + money(c.lo).replace(" CAD", "") + " to " + money(c.hi)) + " per month for " + users + " " + (users === 1 ? "person" : "people") + ", before tax (vendor prices are in USD, converted at " + c.rate.toFixed(2) + ")" : "";
+function fxFee(ev, flows) {
+  const n = ev.rows.filter(x => x.cell.v === "partial" || x.cell.v === "unknown").length, hasNo = ev.rows.some(x => x.cell.v === "no");
+  const per = FX_PRICE.workflow + FX_PRICE.partialAdd * n;
+  return { per, total: per * flows, n, hasNo };
+}
+function fxWording(caps, tool, ev, request, users) {
+  const by = v => ev.rows.filter(x => x.cell.v === v);
+  const L = x => "- " + x.req.label + (x.cell.n ? " (" + x.cell.n + ")" : "");
+  const out = [];
+  if (request) out.push("REQUEST: " + request.trim(), "");
+  out.push("WHAT YOU NEED", "An active paid " + tool.name + " account for each person who will use the workflows" + (tool.price ? ", " + tool.price : "") + ". The subscription is bought and paid by you directly from the vendor." + (fxCost(tool, users, caps.fx.rate) ? " Estimated subscription cost: " + costText(fxCost(tool, users, caps.fx.rate), users) + "." : ""), "");
+  if (by("yes").length) out.push("INCLUDED (works on this plan)", ...by("yes").map(x => "- " + x.req.label), "");
+  const cond = by("partial").concat(by("unknown"));
+  if (cond.length) out.push("INCLUDED WITH CONDITIONS", ...cond.map(L), "");
+  if (by("no").length) out.push("NOT INCLUDED (needs extra tools or custom development, quoted separately)", ...by("no").map(x => "- " + x.req.label), "");
+  out.push("Deliverables are limited to what your plan offers at the time of delivery. Vendors can change plans and features; checked against vendor information on " + caps.verified + ".");
+  return out.join("\n");
+}
+function fxRefreshPrompt(caps) {
+  return [
+    "Use web search. Re-verify this table of what each paid AI plan can do TODAY, using only the vendors' own pages (pricing, help centre, release notes) or reputable reviews.",
+    "Plans: " + caps.tools.map(t => t.name + " (" + t.url + ")").join("; ") + ".",
+    "Requirements (keys): " + caps.reqs.map(r => r.id + " = " + r.label).join("; ") + ".",
+    "For every requirement and every plan give: v = yes, partial, no or unknown (use unknown when you cannot confirm; never guess), n = one short plain sentence of conditions or limits, s = one https source URL you actually read (or empty), c = \"sourced\" if a source supports it, otherwise \"general\".",
+    "Also check whether any plan's price or name changed and update tools[].price, tools[].usd ([lowest, highest] USD per user per month), tools[].usdSolo (price for one person, or omit) and tools[].usdNote.",
+    "Also give fx: {rate, date} with today's Bank of Canada USD to CAD rate. Set verified to today's date as YYYY-MM-DD. Reply with ONLY one JSON object in a single code block: {\"verified\":\"\",\"fx\":{\"rate\":0,\"date\":\"\"},\"tools\":[{\"id\":\"\",\"name\":\"\",\"price\":\"\",\"url\":\"\",\"usd\":[0,0],\"usdNote\":\"\"}],\"cells\":{\"<requirement key>\":{\"<tool id>\":{\"v\":\"\",\"n\":\"\",\"s\":\"\",\"c\":\"\"}}}}",
+    JSON_RULES,
+    "Current table for reference:", JSON.stringify({ verified: caps.verified, fx: caps.fx, tools: caps.tools, cells: caps.cells })
+  ].join("\n");
+}
+const FXD = {
+  en: {
+    res: { yes: "Included", partial: "Included with conditions", no: "Not included", unknown: "To be confirmed" }, req: {},
+    assessT: "AI Feasibility Assessment", workT: "Your AI Workflows", propT: "Proposal: AI Workflows for Your Business",
+    forName: n => n ? "Prepared for " + n + ". " : "",
+    assessIntro: (tool, d) => "This checks what you asked for against " + tool + ", using vendor information checked on " + d + ".",
+    workIntro: tool => "Practical workflows for the needs we discussed, designed to run on " + tool + ". Each one can be tailored to your business.",
+    propIntro: tool => "A proposal for the AI workflows we discussed, built to run on " + tool + ".",
+    askH: "What you asked for", noAsk: "The needs listed below.",
+    tableH: tool => "What works on " + tool, cols: ["Need", "Result", "Conditions"],
+    summaryH: "Summary",
+    summary: { yes: "Everything you listed can be delivered on this plan.", partial: "Everything you listed can be delivered on this plan, with the conditions shown above.", no: "Some items cannot be delivered on this plan alone. They need extra tools or custom development and would be quoted separately." },
+    planH: "What you need",
+    plan: (tool, price, cost) => "An active paid " + tool + " account for each person who will use the workflows" + (price ? " (" + price + ")" : "") + ". The subscription is bought and paid by you directly from the vendor." + (cost ? " " + cost : ""),
+    costLine: (lo, hi, n) => "Estimated subscription cost: about " + (lo === hi ? lo : lo + " to " + hi) + " CAD per month for " + n + (n === 1 ? " person" : " people") + ", before tax.",
+    nextA: ["Confirm the needs above are right.", "Choose which workflows to start with.", "Receive a proposal with scope and price."],
+    discA: d => "Plans and features change. This was checked against vendor information on " + d + " and deliverables are limited to what your plan offers at the time of delivery.",
+    howH: "Your plan", steps: "Steps", purposeNo: "Not included on this plan (extra tools or custom development, quoted separately):",
+    privTip: "Before using personal information of your clients or customers in an AI tool, check the plan's privacy settings and your own obligations under Quebec Law 25.",
+    nextW: ["Pick the first workflow to set up.", "Replace the [placeholders] with your real details.", "Test it on one real example, then reuse it."],
+    scopeH: "Scope", deliverH: "What I will deliver", deliverIntro: "Each workflow is set up, tested on your real example, and documented so your team can reuse it.",
+    investH: "Investment", invCols: ["Item", "Amount"],
+    rowBase: (n, per) => n + (n === 1 ? " workflow" : " workflows") + " at " + per, rowCond: (k, per) => "Conditions to configure: " + k + " at " + per, rowTotal: "Total (before tax)",
+    rowSub: "Your AI subscription", rowAssess: small => "AI Opportunity Assessment (" + (small ? "up to 5 people" : "6 to 20 people") + ")", rowTrain: n => "Team training session (" + n + (n === 1 ? " person" : " people") + ")", rowBundle: "Bundle saving", delAssess: "AI Opportunity Assessment: written assessment, workflow shortlist and proposal", delTrain: n => "Team training session for " + n + (n === 1 ? " person" : " people") + ": workbook, slides, handout and feedback survey", rowSubVal: c => (c || "Paid directly by you to the vendor"),
+    notInH: "Not included", notIn: "These need extra tools or custom development and would be quoted separately:",
+    nextP: ["Confirm the scope above.", "We agree the final price and schedule in writing.", "Work starts once you confirm."],
+    discP: d => "This is an estimate based on the information received and on " + d + " vendor information. Final scope and price are confirmed in writing before work begins."
+  },
+  fr: {
+    res: { yes: "Inclus", partial: "Inclus sous conditions", no: "Non inclus", unknown: "\u00C0 confirmer" },
+    req: { write: "R\u00E9diger, reformuler et r\u00E9sumer des textes", files: "Lire des PDF, documents et chiffriers t\u00E9l\u00E9vers\u00E9s", reuse: "Instructions enregistr\u00E9es r\u00E9utilisables", own: "Travailler avec les courriels, l'agenda et les documents du client", sched: "Ex\u00E9cuter une t\u00E2che selon un horaire", auto: "S'ex\u00E9cuter automatiquement lors d'un \u00E9v\u00E9nement", img: "Cr\u00E9er des images", office: "Cr\u00E9er des fichiers Word, Excel ou PowerPoint termin\u00E9s", web: "Rechercher sur le Web avec sources", team: "Plusieurs employ\u00E9s avec des r\u00E9glages partag\u00E9s", priv: "Traite des renseignements personnels de clients", cost: "Environ 30 $ par utilisateur par mois" },
+    assessT: "\u00C9valuation de faisabilit\u00E9 de l'IA", workT: "Vos flux de travail IA", propT: "Proposition : flux de travail IA pour votre entreprise",
+    forName: n => n ? "Pr\u00E9par\u00E9 pour " + n + ". " : "",
+    assessIntro: (tool, d) => "Ce document compare votre demande \u00E0 " + tool + ", selon les renseignements des fournisseurs v\u00E9rifi\u00E9s le " + d + ".",
+    workIntro: tool => "Des flux de travail pratiques pour les besoins discut\u00E9s, con\u00E7us pour fonctionner avec " + tool + ". Chacun peut \u00EAtre adapt\u00E9 \u00E0 votre entreprise.",
+    propIntro: tool => "Une proposition pour les flux de travail IA discut\u00E9s, con\u00E7us pour fonctionner avec " + tool + ".",
+    askH: "Votre demande", noAsk: "Les besoins list\u00E9s ci-dessous.",
+    tableH: tool => "Ce qui fonctionne avec " + tool, cols: ["Besoin", "R\u00E9sultat", "Conditions"],
+    summaryH: "Sommaire",
+    summary: { yes: "Tout ce que vous avez list\u00E9 peut \u00EAtre r\u00E9alis\u00E9 avec ce forfait.", partial: "Tout ce que vous avez list\u00E9 peut \u00EAtre r\u00E9alis\u00E9 avec ce forfait, sous les conditions indiqu\u00E9es ci-dessus.", no: "Certains \u00E9l\u00E9ments ne peuvent pas \u00EAtre r\u00E9alis\u00E9s avec ce forfait seul. Ils exigent des outils suppl\u00E9mentaires ou du d\u00E9veloppement sur mesure et seraient soumissionn\u00E9s s\u00E9par\u00E9ment." },
+    planH: "Ce dont vous avez besoin",
+    plan: (tool, price, cost) => "Un abonnement payant actif \u00E0 " + tool + " pour chaque personne qui utilisera les flux de travail" + (price ? " (" + price + ")" : "") + ". L'abonnement est achet\u00E9 et pay\u00E9 par vous directement aupr\u00E8s du fournisseur." + (cost ? " " + cost : ""),
+    costLine: (lo, hi, n) => "Co\u00FBt d'abonnement estim\u00E9 : environ " + (lo === hi ? lo : lo + " \u00E0 " + hi) + " CAD par mois pour " + n + (n === 1 ? " personne" : " personnes") + ", avant taxes.",
+    nextA: ["Confirmer que les besoins ci-dessus sont justes.", "Choisir les flux de travail \u00E0 d\u00E9marrer en premier.", "Recevoir une proposition avec la port\u00E9e et le prix."],
+    discA: d => "Les forfaits et fonctions changent. Ce document est bas\u00E9 sur les renseignements des fournisseurs v\u00E9rifi\u00E9s le " + d + "; les livrables se limitent \u00E0 ce que votre forfait offre au moment de la livraison.",
+    howH: "Votre forfait", steps: "\u00C9tapes", purposeNo: "Non inclus avec ce forfait (outils suppl\u00E9mentaires ou d\u00E9veloppement sur mesure, soumissionn\u00E9s s\u00E9par\u00E9ment) :",
+    privTip: "Avant d'utiliser des renseignements personnels de vos clients dans un outil d'IA, v\u00E9rifiez les r\u00E9glages de confidentialit\u00E9 du forfait et vos obligations en vertu de la Loi 25 du Qu\u00E9bec.",
+    nextW: ["Choisir le premier flux de travail \u00E0 mettre en place.", "Remplacer les [\u00E9l\u00E9ments entre crochets] par vos vraies donn\u00E9es.", "Le tester sur un exemple r\u00E9el, puis le r\u00E9utiliser."],
+    scopeH: "Port\u00E9e", deliverH: "Ce que je livrerai", deliverIntro: "Chaque flux de travail est mis en place, test\u00E9 sur votre exemple r\u00E9el et document\u00E9 pour que votre \u00E9quipe puisse le r\u00E9utiliser.",
+    investH: "Investissement", invCols: ["\u00C9l\u00E9ment", "Montant"],
+    rowBase: (n, per) => n + (n === 1 ? " flux de travail" : " flux de travail") + " \u00E0 " + per, rowCond: (k, per) => "Conditions \u00E0 configurer : " + k + " \u00E0 " + per, rowTotal: "Total (avant taxes)",
+    rowSub: "Votre abonnement IA", rowAssess: small => "\u00C9valuation des occasions d'IA (" + (small ? "jusqu'\u00E0 5 personnes" : "6 \u00E0 20 personnes") + ")", rowTrain: n => "S\u00E9ance de formation d'\u00E9quipe (" + n + (n === 1 ? " personne" : " personnes") + ")", rowBundle: "Rabais forfait", delAssess: "\u00C9valuation des occasions d'IA : \u00E9valuation \u00E9crite, liste de flux de travail et proposition", delTrain: n => "S\u00E9ance de formation pour " + n + (n === 1 ? " personne" : " personnes") + " : cahier, diapositives, aide-m\u00E9moire et sondage de r\u00E9troaction", rowSubVal: c => (c || "Pay\u00E9 directement par vous au fournisseur"),
+    notInH: "Non inclus", notIn: "Ces \u00E9l\u00E9ments exigent des outils suppl\u00E9mentaires ou du d\u00E9veloppement sur mesure et seraient soumissionn\u00E9s s\u00E9par\u00E9ment :",
+    nextP: ["Confirmer la port\u00E9e ci-dessus.", "Nous convenons par \u00E9crit du prix et de l'\u00E9ch\u00E9ancier.", "Le travail d\u00E9bute d\u00E8s votre confirmation."],
+    discP: d => "Ceci est une estimation fond\u00E9e sur les renseignements re\u00E7us et sur ceux des fournisseurs au " + d + ". La port\u00E9e et le prix finaux sont confirm\u00E9s par \u00E9crit avant le d\u00E9but du travail."
+  }
+};
+/* One reusable workflow template per need (placeholders in [brackets] are for Robert and the client to fill in). */
+const NEED_WF = {
+  write: { en: { purpose: "Turn rough notes into a polished email, quote or summary in your voice.", steps: ["Open your saved instructions for [document type].", "Paste your rough notes and the key facts: [client], [dates], [amounts].", "Ask for a first draft, then ask for one change at a time.", "Read it, correct any fact, and send it yourself."], reuse: "Reuse for every [weekly or monthly] document of this kind." },
+    fr: { purpose: "Transformer des notes brutes en courriel, soumission ou r\u00E9sum\u00E9 soign\u00E9 dans votre ton.", steps: ["Ouvrez vos instructions enregistr\u00E9es pour [type de document].", "Collez vos notes brutes et les faits cl\u00E9s : [client], [dates], [montants].", "Demandez une premi\u00E8re version, puis une modification \u00E0 la fois.", "Relisez, corrigez tout fait et envoyez-le vous-m\u00EAme."], reuse: "\u00C0 r\u00E9utiliser pour chaque document de ce genre, [chaque semaine ou chaque mois]." } },
+  files: { en: { purpose: "Get answers and summaries from PDFs, contracts and spreadsheets you upload.", steps: ["Upload the file: [file name].", "Ask for a short summary and the 5 most important points.", "Ask specific questions: [question 1], [question 2].", "Check anything important against the original file."], reuse: "Reuse whenever a new [report or contract] arrives." },
+    fr: { purpose: "Obtenir des r\u00E9ponses et des r\u00E9sum\u00E9s \u00E0 partir de PDF, contrats et chiffriers t\u00E9l\u00E9vers\u00E9s.", steps: ["T\u00E9l\u00E9versez le fichier : [nom du fichier].", "Demandez un court r\u00E9sum\u00E9 et les 5 points les plus importants.", "Posez des questions pr\u00E9cises : [question 1], [question 2].", "V\u00E9rifiez tout point important dans le fichier d'origine."], reuse: "\u00C0 r\u00E9utiliser \u00E0 l'arriv\u00E9e de chaque nouveau [rapport ou contrat]." } },
+  reuse: { en: { purpose: "Save your best instructions once so your team gets the same quality every time.", steps: ["Write the instructions: role, tone, what to include, what to avoid.", "Save them as a project, custom assistant or saved instruction set.", "Add 2 or 3 good examples: [example 1], [example 2].", "Share the setup with your team and review it every [month]."], reuse: "One setup serves every person and every chat." },
+    fr: { purpose: "Enregistrer une fois vos meilleures instructions pour que l'\u00E9quipe obtienne la m\u00EAme qualit\u00E9 \u00E0 chaque fois.", steps: ["R\u00E9digez les instructions : r\u00F4le, ton, quoi inclure, quoi \u00E9viter.", "Enregistrez-les comme projet, assistant personnalis\u00E9 ou ensemble d'instructions.", "Ajoutez 2 ou 3 bons exemples : [exemple 1], [exemple 2].", "Partagez la configuration avec votre \u00E9quipe et r\u00E9visez-la chaque [mois]."], reuse: "Une seule configuration sert chaque personne et chaque conversation." } },
+  own: { en: { purpose: "Let the AI work with your own email, calendar and documents.", steps: ["Connect only the accounts needed: [email], [calendar], [drive].", "Start with read-only questions, such as 'What needs my reply this week?'", "Add actions one at a time, such as drafting replies for you to approve.", "Review what is connected every [month]."], reuse: "Run it each [morning or week] as a routine." },
+    fr: { purpose: "Laisser l'IA travailler avec vos courriels, votre agenda et vos documents.", steps: ["Connectez seulement les comptes n\u00E9cessaires : [courriel], [agenda], [stockage].", "Commencez par des questions en lecture seule, comme \u00AB Qu'est-ce qui exige ma r\u00E9ponse cette semaine? \u00BB", "Ajoutez les actions une \u00E0 la fois, par exemple r\u00E9diger des r\u00E9ponses \u00E0 approuver.", "V\u00E9rifiez ce qui est connect\u00E9 chaque [mois]."], reuse: "\u00C0 ex\u00E9cuter comme routine chaque [matin ou semaine]." } },
+  sched: { en: { purpose: "Get a recurring task done automatically at a set time, such as a weekly summary.", steps: ["Describe the task and what the result should look like.", "Choose the day and time: [day], [time].", "Choose where the result arrives: [email or app].", "Check the first two results, then adjust the instructions."], reuse: "Runs on its own every [week]." },
+    fr: { purpose: "Faire ex\u00E9cuter automatiquement une t\u00E2che r\u00E9currente \u00E0 heure fixe, par exemple un r\u00E9sum\u00E9 hebdomadaire.", steps: ["D\u00E9crivez la t\u00E2che et \u00E0 quoi doit ressembler le r\u00E9sultat.", "Choisissez le jour et l'heure : [jour], [heure].", "Choisissez o\u00F9 arrive le r\u00E9sultat : [courriel ou application].", "V\u00E9rifiez les deux premiers r\u00E9sultats, puis ajustez les instructions."], reuse: "S'ex\u00E9cute seul chaque [semaine]." } },
+  auto: { en: { purpose: "Have something happen on its own when an event occurs, such as a new form or invoice.", steps: ["Name the trigger: [new email, form or invoice].", "Describe what should happen next: [action].", "Decide what a person must approve before anything is sent.", "Test with a sample, then switch it on."], reuse: "Runs each time the trigger happens." },
+    fr: { purpose: "Faire d\u00E9clencher une action automatiquement lors d'un \u00E9v\u00E9nement, comme un nouveau formulaire ou une facture.", steps: ["Nommez le d\u00E9clencheur : [nouveau courriel, formulaire ou facture].", "D\u00E9crivez ce qui doit se produire ensuite : [action].", "D\u00E9cidez ce qu'une personne doit approuver avant tout envoi.", "Testez avec un exemple, puis activez."], reuse: "S'ex\u00E9cute \u00E0 chaque d\u00E9clenchement." } },
+  img: { en: { purpose: "Create consistent images for posts, products and presentations.", steps: ["Describe the image: [subject], [style], [colours].", "Add your brand details: [logo rules], [fonts].", "Generate 3 options and pick one.", "Ask for one change at a time until it is right."], reuse: "Save the winning description for the next image." },
+    fr: { purpose: "Cr\u00E9er des images coh\u00E9rentes pour publications, produits et pr\u00E9sentations.", steps: ["D\u00E9crivez l'image : [sujet], [style], [couleurs].", "Ajoutez vos \u00E9l\u00E9ments de marque : [r\u00E8gles du logo], [polices].", "G\u00E9n\u00E9rez 3 options et choisissez-en une.", "Demandez une modification \u00E0 la fois jusqu'\u00E0 ce qu'elle soit parfaite."], reuse: "Conservez la description gagnante pour la prochaine image." } },
+  office: { en: { purpose: "Produce a finished Word, Excel or PowerPoint file you can open and send.", steps: ["Give the content and the format wanted: [Word, Excel or PowerPoint].", "Ask for the file and download it.", "Open it and check layout, numbers and names.", "Ask for fixes, then save the final version."], reuse: "Reuse for each [report, tracker or deck]." },
+    fr: { purpose: "Produire un fichier Word, Excel ou PowerPoint termin\u00E9, pr\u00EAt \u00E0 ouvrir et envoyer.", steps: ["Donnez le contenu et le format voulu : [Word, Excel ou PowerPoint].", "Demandez le fichier et t\u00E9l\u00E9chargez-le.", "Ouvrez-le et v\u00E9rifiez la mise en page, les chiffres et les noms.", "Demandez des corrections, puis enregistrez la version finale."], reuse: "\u00C0 r\u00E9utiliser pour chaque [rapport, suivi ou pr\u00E9sentation]." } },
+  web: { en: { purpose: "Research a market, competitor or supplier and get an answer with sources.", steps: ["State the question: [question].", "Ask for sources and the date of each.", "Open the key sources and confirm them.", "Ask for a one-page summary with the sources listed."], reuse: "Repeat for each new [supplier or competitor]." },
+    fr: { purpose: "Rechercher un march\u00E9, un concurrent ou un fournisseur et obtenir une r\u00E9ponse avec sources.", steps: ["\u00C9noncez la question : [question].", "Demandez les sources et la date de chacune.", "Ouvrez les sources cl\u00E9s et confirmez-les.", "Demandez un r\u00E9sum\u00E9 d'une page avec les sources list\u00E9es."], reuse: "\u00C0 r\u00E9p\u00E9ter pour chaque nouveau [fournisseur ou concurrent]." } }
+};

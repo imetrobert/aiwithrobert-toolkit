@@ -1,0 +1,157 @@
+[index.html lines 2885-3040; generated piece, edit index.html itself]
+function tmMail(row) {
+  const d = row.d, m = TM_MAIL[d.lang === "fr" ? "fr" : "en"], about = d.context ? (d.lang === "fr" ? " (" + d.context + ")" : " (" + d.context + ")") : "";
+  const gr = row.site === "seniors" ? "\n\n" + (d.lang === "fr" ? "Si vous avez une minute, un court avis Google aide d'autres aînés à trouver une aide de confiance : " : "If you also have a minute, a short Google review helps other seniors find help they can trust: ") + REVIEW_URL : "";
+  return "From: " + mailFrom(row.site) + "\nTo: " + d.email + "\nSubject: " + m.subj + "\n\n" + m.body.replace("{name}", firstName(d.name) || (d.lang === "fr" ? "" : "there")).replace("{about}", about).replace("{text}", d.approved || d.text).replace("Bonjour ,", "Bonjour,") + (d.alt ? "\n\n" + (d.lang === "fr" ? "For the English version of my website, I would show this translation (is it OK?):\n\n“" : "Pour la version française de mon site, je montrerais cette traduction (est-ce que ça vous convient?) :\n\n« ") + d.alt + (d.lang === "fr" ? "”" : " »") : "") + gr + "\n\nRobert Simon\n" + (row.site === "business" ? "AI with Robert for Business" : "AI with Robert for Seniors") + "\n514-250-8491";
+}
+function tmScreen() {
+  const T = tmState(), say = m => { T.msg = m; render(); };
+  const live = T.rows.filter(x => x.status === "published"), drafts = T.rows.filter(x => x.status !== "published");
+  const form = () => {
+    const E = T.edit, d = E.d, lab = { class: "muted", style: "display:block;margin:8px 0 2px" };
+    const inp = (label, key, attrs) => el("label", lab, label, el("input", Object.assign({ type: "text", value: d[key] || "", style: "display:block;width:100%;margin-top:2px", onchange: e => { d[key] = e.target.value; } }, attrs || {})));
+    const sel = (label, key, opts, fn) => el("label", lab, label, el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { (fn || (v => { d[key] = v; }))(e.target.value); } }, opts.map(([v, n]) => el("option", Object.assign({ value: v }, (fn ? E.site : d[key]) === v ? { selected: "" } : {}), n))));
+    const area = (label, key, rows, max, help) => el("label", lab, label, help ? el("span", { style: "display:block;font-size:13px" }, help) : null, el("textarea", { rows: String(rows), maxlength: String(max), style: "display:block;width:100%;margin-top:2px", onchange: e => { d[key] = e.target.value; } }, d[key] || ""));
+    const keep = E.status === "published" ? "published" : "draft";
+    return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, E.id ? "Edit testimonial" : "New testimonial"),
+      E.status === "published" ? el("div", { class: "note warn", role: "note" }, "This one is live. Saved changes go live at once.") : null,
+      inp("Name", "name", { maxlength: "80" }), inp("Role or title", "role", { maxlength: "120" }), inp("Organization", "org", { maxlength: "120" }),
+      inp("What it is about (shown under the quote)", "context", { maxlength: "160", placeholder: "For example: Workshop on AI for a public library audience" }), inp("Their email (for the approval message)", "email", { maxlength: "120" }),
+      E.site === "seniors" ? inp("Google review link (optional): the website shows a \"See this review on Google\" button", "review_url", { maxlength: "300", placeholder: "https://maps.app.goo.gl/..." }) : null,
+      sel("Website", "site", [["seniors", "Seniors"], ["business", "Business"]], v => { E.site = v; }), el("label", lab, "Language the testimonial was written in (required to publish)", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { d.lang = e.target.value; render(); } }, [["", "Choose…"], ["en", "English"], ["fr", "Français"]].map(([v, n]) => el("option", Object.assign({ value: v }, d.lang === v ? { selected: true } : {}), n)))),
+      area("Their reply, as received (private, never shown)", "text", 4, 1500), area("Approved wording (this exact text is shown)", "approved", 5, 1200, "Copy their words here. Fix typos only; do not change their meaning. Send it to them with the approval email."),
+      d.lang ? area("Translation (optional) into " + (d.lang === "fr" ? "English" : "French"), "alt", 5, 1200, "Skip it and the " + (d.lang === "fr" ? "English" : "French") + " page shows the original text with a small \"original language\" note at the top of the card. If you add one, it is shown there instead, but only once they have approved it.") : el("p", { class: "muted" }, "Choose the language above to add an optional translation."),
+      d.lang ? el("button", { class: "btn sm", style: "margin-top:6px", onclick: async () => { const src = d.approved || d.text; say(!src ? "Write the approved wording first." : (await copyText("Translate this testimonial from " + (d.lang === "fr" ? "French into English" : "English into French") + ". Keep the meaning, tone and first person exactly. Do not add, remove or improve anything. Reply with the translation only.\n\n" + src + (d.context ? "\n\nAlso translate this short line the same way: " + d.context : ""))) ? "Translation request copied. Paste it into a free AI chat, then paste the result here." : "Could not copy."); } }, "Copy a translation request for an AI chat") : null,
+      d.lang ? inp("Translation of \"What it is about\" (optional)", "alt_context", { maxlength: "160" }) : null,
+      d.lang ? el("label", Object.assign({}, lab, { style: "display:flex;gap:8px;align-items:center;margin:8px 0 2px" }), el("input", { type: "checkbox", checked: d.alt_ok ? "checked" : null, onchange: e => { d.alt_ok = e.target.checked; } }), "They approved the translation (the approval email includes it)") : null,
+      sel("How they agreed to be credited", "consent", TM_CONSENT), inp("Date they agreed", "consent_date", { type: "date" }), inp("Where the agreement is in writing (private)", "consent_note", { maxlength: "300", placeholder: "For example: email reply of Nov 20" }),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" }, el("button", { class: "btn sm primary", onclick: () => tmSave(E.id, E.site, d, keep) }, E.id ? "Save" : "Save as draft"), el("button", { class: "btn sm", onclick: () => { T.edit = null; T.msg = ""; render(); } }, "Cancel")));
+  };
+  const card = row => {
+    const d = row.d, sh = tmShown(d), ok = tmReady(d), pub = row.status === "published";
+    return el("div", { class: "card", style: "border-left:8px solid " + brandFor(row.site).colors.blue },
+      el("p", { style: "margin:0 0 4px;font-weight:700;color:var(--navy)" }, d.name || "Anonymous", el("span", { class: "pill", style: "margin-left:8px" }, pub ? "Live on " + brandFor(row.site).name : "Draft")),
+      el("p", { style: "margin:4px 0;font-style:italic;white-space:pre-wrap" }, "“" + (sh.text || d.text) + "”"),
+      el("p", { class: "muted", style: "margin:2px 0 6px" }, "Shown as: " + ([sh.name, sh.role, sh.org].filter(Boolean).join(", ") || "no name") + (sh.context ? " · " + sh.context : "")),
+      d.alt ? el("p", { class: "muted", style: "margin:2px 0 6px" }, d.alt_ok && d.alt.length >= 20 ? "Translation approved: shown on the " + (d.lang === "fr" ? "English" : "French") + " page." : "Translation not approved yet: the " + (d.lang === "fr" ? "English" : "French") + " page shows the original, labelled.") : null,
+      d.review_url && row.site === "seniors" ? el("p", { class: "muted", style: "margin:2px 0 6px" }, "Google review link attached.") : null,
+      el("p", { class: "muted", style: "margin:2px 0 6px" }, ok ? "Agreed " + d.consent_date + " (" + TM_CONSENT.find(x => x[0] === d.consent)[1].replace(/^OK /, "").toLowerCase() + ")." : "Not ready to publish: needs the language of the quote, how they agreed to be credited, the date, and approved wording."),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" },
+        pub ? el("button", { class: "btn sm", onclick: () => tmSave(row.id, row.site, d, "draft") }, "Unpublish") : el("button", { class: "btn sm primary", disabled: !ok, onclick: () => tmSave(row.id, row.site, d, "published") }, "Publish to website"),
+        el("button", { class: "btn sm", onclick: async () => say(!d.email ? "Add their email under Edit first." : !d.lang ? "Choose the language of the quote under Edit first." : !(d.approved || d.text) ? "Write the approved wording first." : (await copyText(tmMail(row))) ? "Approval email copied. Paste it into your email agent." : "Could not copy.") }, "Copy approval email"),
+        el("button", { class: "btn sm", onclick: () => { T.edit = { id: row.id, site: row.site, status: row.status, d: Object.assign({}, d) }; T.msg = ""; render(); window.scrollTo(0, 0); } }, "Edit"),
+        el("button", { class: "btn sm danger", onclick: () => { if (confirm("Delete this testimonial? If it is live it disappears from the website. This cannot be undone.")) tmDelete(row); } }, "Delete")));
+  };
+  return shell(el("h1", null, "Testimonials"),
+    el("p", { class: "muted" }, "Keep what clients say about you, record that they agreed, and publish with one tap. Steps: 1. Save their reply. 2. Write the approved wording and copy the approval email. 3. When they reply yes, enter how they agreed to be credited and the date, then publish."),
+    T.status === "error" ? el("div", { class: "note warn", role: "alert" }, T.msg) : T.msg ? el("div", { class: "note", role: "status" }, T.msg) : null,
+    T.edit ? form() : el("button", { class: "btn primary", disabled: T.status === "error", onclick: () => { T.edit = { id: null, site: "seniors", status: "draft", d: cleanTm({}) }; T.msg = ""; render(); window.scrollTo(0, 0); } }, "Add a testimonial"),
+    T.status === "loading" ? el("p", { class: "muted" }, "Loading…") : null,
+    drafts.length ? el("h2", null, "Drafts") : null, ...drafts.map(card), live.length ? el("h2", null, "Live on the websites") : null, ...live.map(card),
+    T.status === "ok" && !T.rows.length ? el("p", { class: "muted" }, "No testimonials yet.") : null);
+}
+/* "Today" card at the top of home: follow-ups due, new leads not yet contacted, unpaid invoices (status "sent" in the invoicing app, read only,
+   same login) and this week's visits (table site_hits). Recipe: docs/common-edits.md "Today card". */
+async function todayLoad() {
+  const T = S.today || (S.today = { status: "idle", inv: [], msg: "" });
+  if (S.auth.status !== "in" || T.status === "loading") return; T.status = "loading";
+  const r = await sbReq("GET", "invoices?select=invoice_number,client_name,total,status,emailed_at,created_at&status=eq.sent&order=created_at.asc&limit=200");
+  if (r.ok && Array.isArray(r.json)) { T.inv = r.json; T.status = "ok"; T.msg = ""; }
+  else { T.status = "error"; T.msg = r.status === 401 ? "Sign in again." : r.status === 0 ? "Offline." : "Invoices could not be read."; }
+  if (S.screen === "home") render();
+}
+function todayCard() {
+  if (S.auth.status !== "in") return null;
+  if (!S.today) setTimeout(todayLoad, 0);
+  if (!S.met) setTimeout(metLoad, 0);
+  if (!S.talks) setTimeout(talkLoad, 0);
+  const T = S.today || { status: "idle", inv: [], msg: "" }, today = todayStr(), now = Date.now();
+  const TK = S.talks && S.talks.status === "ok" ? S.talks.rows.map(r => r.d) : [], nextTalk = TK.filter(d => d.status === "confirmed" && d.date && d.date >= today).sort((a, b) => (a.date < b.date ? -1 : 1))[0], talkFu = TK.filter(d => d.status === "delivered");
+  const recs = Store.all().filter(r => r.lead && !r.lead.archived), st = r => r.lead.status || "new", open = r => st(r) !== "won" && st(r) !== "lost";
+  const due = recs.filter(r => open(r) && !fuDue(r).length && r.lead.follow && r.lead.follow <= today).sort((a, b) => (a.lead.follow < b.lead.follow ? -1 : 1));
+  const fresh = recs.filter(r => st(r) === "new"), aft = recs.filter(r => afterDue(r).length), fus = recs.filter(r => fuDue(r).length);
+  const days = d => Math.max(0, Math.floor((now - Date.parse(d)) / 864e5));
+  const inv = T.inv.map(i => Object.assign({}, i, { age: days(i.emailed_at || i.created_at) })), owed = inv.reduce((a, i) => a + (Number(i.total) || 0), 0), late = inv.filter(i => i.age > 30);
+  const cut = new Date(now - 7 * 864e5).toLocaleDateString("en-CA", { timeZone: "America/Toronto" }), M = S.met && S.met.status === "ok" ? S.met.rows.filter(x => x.day >= cut && x.kind === "visit") : null;
+  const visits = M ? MET_SITES.map(([id, nm]) => nm.split(" ")[0] + " " + M.filter(x => x.site === id).reduce((a, x) => a + x.n, 0)).join(", ") : "";
+  const row = (txt, go) => el("button", { class: "btn sm", style: "display:block;width:100%;text-align:left;margin:6px 0", onclick: go }, txt);
+  const goLeads = f => () => { S.lFilter = f; openInbox("leads"); };
+  const goTalks = () => { const T = talksState(); T.msg = ""; T.edit = null; T.status = "idle"; S.screen = "talks"; render(); window.scrollTo(0, 0); talkLoad(); };
+  const money2 = n => "$" + n.toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "Today", el("span", { class: "muted", style: "font-size:13px;font-weight:600;margin-left:8px" }, "both brands")),
+    due.length ? row(due.length + " follow-up" + (due.length === 1 ? "" : "s") + " due: " + due.slice(0, 3).map(r => r.name || "(no name)").join(", ") + (due.length > 3 ? "…" : ""), goLeads("due")) : el("p", { class: "muted", style: "margin:4px 0" }, "No follow-ups due."),
+    aft.length ? row(aft.reduce((n, r) => n + afterDue(r).length, 0) + " after-session email" + (aft.reduce((n, r) => n + afterDue(r).length, 0) === 1 ? "" : "s") + " to send: " + aft.slice(0, 3).map(r => r.name || "(no name)").join(", ") + (aft.length > 3 ? "…" : ""), goLeads("after")) : null,
+    fus.length ? row(fus.length + " pitch follow-up" + (fus.length === 1 ? "" : "s") + " to send: " + fus.slice(0, 3).map(r => r.name || "(no name)").join(", ") + (fus.length > 3 ? "…" : ""), goLeads("contacted")) : null,
+    nextTalk ? row("Next talk: " + (nextTalk.title || nextTalk.org) + ", " + fmtDay(Date.parse(nextTalk.date + "T12:00:00")) + (nextTalk.place ? " (" + nextTalk.place + ")" : ""), goTalks) : null,
+    talkFu.length ? row(talkFu.length + " talk" + (talkFu.length === 1 ? "" : "s") + " delivered, thank-you not sent yet: " + talkFu.slice(0, 2).map(d => d.org || d.title).join(", "), goTalks) : null,
+    fresh.length ? row(fresh.length + " new lead" + (fresh.length === 1 ? "" : "s") + " not contacted yet", goLeads("new")) : null,
+    T.status === "ok" ? (inv.length
+      ? el("div", { class: "note" + (late.length ? " warn" : ""), style: "margin:8px 0" },
+          el("strong", null, inv.length + " unpaid invoice" + (inv.length === 1 ? "" : "s") + ", " + money2(owed) + " CAD"),
+          late.length ? el("span", null, " (" + late.length + " over 30 days)") : null,
+          ...inv.slice(0, 4).map(i => el("div", { style: "margin-top:4px;font-size:14px" }, i.invoice_number + " · " + i.client_name + " · " + money2(Number(i.total) || 0) + " · " + i.age + " day" + (i.age === 1 ? "" : "s") + " since sent")),
+          inv.length > 4 ? el("div", { class: "muted", style: "margin-top:4px;font-size:13px" }, "and " + (inv.length - 4) + " more in the invoicing app.") : null)
+      : el("p", { class: "muted", style: "margin:4px 0" }, "No unpaid sent invoices."))
+      : el("p", { class: "muted", style: "margin:4px 0" }, T.status === "error" ? T.msg : "Loading invoices…"),
+    visits ? el("p", { class: "muted", style: "margin:4px 0" }, "Visits, last 7 days: " + visits + ".") : null,
+    el("button", { class: "btn link", style: "margin:4px 0 0", onclick: () => { S.today = null; if (S.met) S.met.status = "idle"; S.met = null; render(); } }, "Refresh"));
+}
+/* ==========================================================================
+   REPLY HELPER  -  a prospect answered your pitch. Paste their reply, copy a prompt for a free AI chat, paste its JSON back: you get a short draft answer,
+   a one-line summary of what they want, a suggested stage and a follow-up date. "Apply" updates the lead. Nothing is sent. Opened from the lead card
+   ("They replied: draft my answer"). See docs/common-edits.md "Reply helper".
+   ========================================================================== */
+const RP = { id: "", text: "", prompt: "", reply: "", out: null, err: "", msg: "", stage: "keep", days: "" };
+const RP_STAGES = { business: [["keep", "Leave the stage as it is"], ["booked", "Call booked"], ["proposal", "Proposal sent"], ["lost", "Lost (not interested)"]], seniors: [["keep", "Leave the stage as it is"], ["booked", "Session booked"], ["lost", "Lost (not interested)"]] };
+function openReply(r) { Object.assign(RP, { id: r.id, text: "", prompt: "", reply: "", out: null, err: "", msg: "", stage: "keep", days: "" }); S.screen = "reply"; render(); window.scrollTo(0, 0); }
+function rpPrompt(r, text) {
+  const sen = r.brand === "seniors", pi = r.lead && r.lead.pitch, L0 = pi && pi.o.lang === "fr" ? "fr" : "en", head = pi && pi.out && pi.out[L0] ? pi.out[L0].headline : "", allowed = RP_STAGES[sen ? "seniors" : "business"].map(x => x[0]).join(" | ");
+  const who = sen ? "I am Robert Simon. I run AI with Robert for Seniors in Montréal (Côte Saint-Luc): friendly, hands-on workshops and tutoring that help older adults use everyday AI tools safely. Phone 514-250-8491, email seniors@aiwithrobert.com."
+    : "I am Robert Simon. I run AI with Robert for Business in Montréal: I help owner-run small businesses get more from the low-cost AI plans they already pay for. The first step is a free 2-minute feasibility check at https://biz.aiwithrobert.com/#feas-check and a free 15-minute call can be booked at " + BOOKING_URL + ". Phone 514-250-8491, email biz@aiwithrobert.com.";
+  return [who, "", "I sent this prospect a short pitch and they replied. Help me answer.", "", "PROSPECT: " + r.name + (pi && pi.o.industry ? " (" + pi.o.industry + ")" : ""), head ? "MY PITCH HEADLINE: " + head : "", "", "THEIR REPLY:", '"""', text.trim(), '"""', "", "RULES (strict)",
+    "- Answer in the same language as their reply (English or Canadian French; French with correct accents and apostrophes).",
+    "- Plain text, 40 to 120 words, warm and direct. No greeting line and no signature (I add them). No emoji, no bullet points.",
+    "- Answer only what they asked. Use only the facts above. Do NOT invent prices, discounts, results, clients or availability.",
+    "- Never promise results (no faster, fewer, saving time). Never give clinical, medical, legal or financial advice.",
+    "- If they ask about price: say it depends on the task and that " + (sen ? "a short phone call" : "the free check or a short call") + " shows what applies. Do not quote numbers.",
+    "- If they want to talk: " + (sen ? "offer a short phone call (514-250-8491) or ask when suits them." : "offer the booking link."),
+    "- If they say not now: thank them in two sentences, no pushing, stage keep and follow_up_days 45. If they clearly say no or ask me to stop: one polite line confirming I will not write again, stage lost. If they agree to a time or a call: stage booked.",
+    "", "Reply with this JSON object only:", '{"summary": "one sentence: what they want", "language": "en or fr", "draft": "my reply, plain text", "stage": "one of: ' + allowed + '", "follow_up_days": 0}', "(follow_up_days = days until I should follow up, 0 if none)", "", JSON_RULES].filter(x => x !== "" || true).join("\n");
+}
+function rpRead(text, r) {
+  const raw = readAiJson(text), sen = r.brand === "seniors", ok = RP_STAGES[sen ? "seniors" : "business"].map(x => x[0]);
+  const draft = raw && typeof raw.draft === "string" ? raw.draft.trim().slice(0, 1800) : "";
+  if (!draft) throw new Error("The reply has no \"draft\" field. In the AI chat say: \"Send the same answer again as the JSON object, inside one code block\", then copy that.");
+  const days = Math.round(Number(raw.follow_up_days));
+  return { summary: typeof raw.summary === "string" ? raw.summary.trim().slice(0, 300) : "", draft, stage: ok.includes(raw.stage) ? raw.stage : "keep", days: Number.isFinite(days) && days > 0 ? Math.min(days, 180) : 0 };
+}
+function rpScreen() {
+  const r = Store.all().find(x => x.id === RP.id), say = m => { RP.msg = m; render(); };
+  if (!r || !r.lead) return shell(el("h1", null, "Draft my answer"), el("p", { class: "muted" }, "Open a lead from the Leads screen first."));
+  const lab = (label, ...kids) => el("label", { class: "muted", style: "display:block;margin:10px 0 2px" }, label, ...kids);
+  const banner = RP.msg ? el("div", { class: "note", role: "status" }, RP.msg) : null, errBox = RP.err ? el("div", { class: "note warn", role: "alert" }, RP.err) : null;
+  const cards = [el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "1. Paste their reply"),
+    lab("What they wrote to you", el("textarea", { rows: "6", placeholder: "Paste their email or message here", style: "display:block;width:100%;margin-top:2px", oninput: e => { RP.text = e.target.value; } }, RP.text)),
+    el("button", { class: "btn primary", style: "margin-top:10px", onclick: async () => { if (!RP.text.trim()) { RP.err = "Paste their reply first."; render(); return; } RP.err = ""; RP.prompt = rpPrompt(r, RP.text); RP.msg = (await copyText(RP.prompt)) ? "Prompt copied. Paste it into a free AI chat (the same one you used for the pitch is fine)." : "Could not copy the prompt."; render(); } }, "Copy the chatbot prompt"))];
+  if (RP.prompt) cards.push(el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "2. Paste the chatbot's answer"),
+    lab("The AI's reply", el("textarea", { rows: "6", placeholder: "Paste the whole reply here", style: "display:block;width:100%;margin-top:2px", oninput: e => { RP.reply = e.target.value; } }, RP.reply)),
+    el("button", { class: "btn primary", style: "margin-top:10px", onclick: () => { try { RP.out = rpRead(RP.reply, r); RP.stage = RP.out.stage; RP.days = String(RP.out.days || ""); RP.err = ""; RP.msg = ""; } catch (e) { RP.err = e.message; } render(); } }, "Read the reply")));
+  if (RP.out) {
+    const o = RP.out, st = RP_STAGES[r.brand === "seniors" ? "seniors" : "business"];
+    cards.push(el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "3. Your answer"), o.summary ? el("p", { class: "muted", style: "margin:0 0 8px" }, "What they want: " + o.summary) : null,
+      el("pre", { style: "white-space:pre-wrap;word-break:break-word;font:inherit;margin:8px 0" }, o.draft),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, el("button", { class: "btn sm primary", onclick: async () => say((await copyText(o.draft)) ? "Answer copied. Read it once, add a greeting and your name, then send it." : "Could not copy.") }, "Copy the answer")),
+      el("p", { class: "muted", style: "margin:12px 0 4px;font-size:13px" }, "Read it before you send it. Check every fact against what you know."),
+      lab("Move this lead to", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { RP.stage = e.target.value; } }, st.map(([v, n]) => el("option", Object.assign({ value: v }, RP.stage === v ? { selected: "" } : {}), n)))),
+      lab("Follow up in (days, blank for none)", el("input", { type: "number", min: "0", max: "180", value: RP.days, style: "display:block;width:100%;margin-top:2px", oninput: e => { RP.days = e.target.value; } })),
+      el("button", { class: "btn primary", style: "margin-top:10px", onclick: () => { const d = Math.round(Number(RP.days)), patch = Object.assign(RP.stage !== "keep" ? stagePatch(r, RP.stage, "done") : {}, d > 0 ? { follow: ptLocalDay(Math.min(d, 180)) } : {}); saveLead(r, patch); RP.msg = "Lead updated."; render(); } }, "Apply to this lead")));
+  }
+  return shell(el("h1", null, "Draft my answer"), el("p", { class: "muted" }, "Lead: " + r.name + ". Nothing is sent from here."), banner, errBox, ...cards);
+}
+/* ==========================================================================
+   INTAKE PRE-FILL  -  pick a lead and the assets to build, copy ONE detailed prompt for a free AI chatbot, paste its JSON reply, and the session
+   intake opens with the answers filled in (you review each question). Opened from a lead card or from the Start-a-session card.
+   Questions come from visibleQs(), so a new question or asset is picked up automatically. See docs/common-edits.md "Intake pre-fill".
+   ========================================================================== */
+const IP = { id: "", from: "home", brand: "business", sel: [], lang: "en", extra: "", prompt: "", reply: "", out: null, err: "", msg: "" };
+const IP_DEFAULTS = { lesson: "60", hlen: "medium" };   /* choices only you can make: filled with these and flagged "default" when the AI leaves them blank */
