@@ -1,4 +1,4 @@
-[index.html lines 2526-2695; generated piece, edit index.html itself]
+[index.html lines 2551-2720; generated piece, edit index.html itself]
 
 /* Website preview: the table that is live on biz.aiwithrobert.com and what a visitor sees for any answers (same wording and rules as js/feascheck.js there). */
 const WS_TOOLS = [["chatgpt", "ChatGPT"], ["claude", "Claude"], ["gemini", "Gemini"], ["copilot", "Microsoft Copilot"]];
@@ -52,7 +52,7 @@ function wsScreen() {
     el("p", { class: "muted" }, T.note + tbl.verified + T.note2),
     el("div", { class: "card" }, el("strong", null, w.cap ? T.capT : T.nextT), el("p", null, w.cap ? T.cap : T.next), w.cap ? null : el("div", null, el("span", { class: "btn primary" }, T.book)),
       el("button", { class: "btn link", onclick: () => { w.cap = !w.cap; render(); } }, w.cap ? "Show it when open for calls" : "Show it when at capacity")),
-    el("h2", null, "Full table (all plans)"), matrix,
+    el("h2", null, "Full table (all plans)"), el("p", { class: "muted", style: "margin-top:-4px" }, "Swipe the table sideways to see every plan."), matrix,
     el("button", { class: "btn link", onclick: () => { S.screen = "feas"; render(); window.scrollTo(0, 0); } }, "Back to Feasibility"));
 }
 function feasScreen() {

@@ -1,4 +1,4 @@
-[index.html lines 489-756; generated piece, edit index.html itself]
+[index.html lines 496-763; generated piece, edit index.html itself]
 const visibleQs = (brand, sel) => OUTPUT_TYPES[BASE[brand]].questions.filter(q => !q.when || sel.some(id => q.when.includes(OUTPUT_TYPES[id].art)));
 /* ---- Free AI tool recommender (edit TOOLS when free plans change; last reviewed November 2026) ---- */
 const TOOLS = {

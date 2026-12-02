@@ -1,4 +1,4 @@
-[index.html lines 1466-1684; generated piece, edit index.html itself]
+[index.html lines 1473-1704; generated piece, edit index.html itself]
 async function leadsMarkInvited(rows) {
   if (!rows.length) return "No one shown.";
   if (!(await askBox("Mark " + rows.length + " waitlist lead" + (rows.length === 1 ? "" : "s") + " as invited? Do this after your email agent has sent the follow-up.", [["Yes, they were sent", 1, true]]))) return "";
@@ -169,8 +169,26 @@ function shell(...content) {
     ["en", "fr"].map(code => el("button", { "aria-pressed": String(S.ui === code), onclick: () => { S.ui = code; render(); } }, code.toUpperCase())));
   const back = headerBack();
   return el("div", null,
-    el("header", { class: "top" }, back, el("div", { class: "brand" }, el("img", { class: "hlogo", style: "flex:none", src: LOGO_TK, alt: "AI with Robert Toolkit" }), el("div", { style: "min-width:0" }, el("div", null, brand.name, el("span", { class: "bpill" }, S.brand === "seniors" ? "SENIORS" : "BUSINESS")), el("small", { style: "display:block;font-weight:400;font-size:12px;opacity:.85" }, t("appTitle")))), el("img", { class: "hlogo br", src: brand.logo, alt: brand.name })),
-    el("main", null, S.saveErr ? el("div", { class: "err", role: "alert" }, t("saveErr")) : null, content, el("footer", null, BRANDING.appFooter)));
+    el("header", { class: "top" }, back, el("div", { class: "brand" }, el("img", { class: "hlogo", style: "flex:none", src: LOGO_TK, alt: "AI with Robert Toolkit" }), el("div", { style: "min-width:0" }, el("div", null, brand.name, el("button", { class: "bpill bswitch", "aria-label": "Brand: " + (S.brand === "seniors" ? "Seniors" : "Business") + ". Tap to switch", onclick: () => switchBrand(S.brand === "seniors" ? "business" : "seniors") }, (S.brand === "seniors" ? "SENIORS" : "BUSINESS") + " \u21c4")), el("small", { style: "display:block;font-weight:400;font-size:12px;opacity:.85" }, t("appTitle")))), el("img", { class: "hlogo br", src: brand.logo, alt: brand.name })),
+    el("main", { class: tabBarOn() ? "withtabs" : "" }, S.saveErr ? el("div", { class: "err", role: "alert" }, t("saveErr")) : null, content, el("footer", null, BRANDING.appFooter)),
+    tabBar());
+}
+/* Bottom tab bar (2026-12-01): one tap to the places used most. Hidden while building or editing a session,
+   where the sticky Start/Save bar needs the room. */
+const TAB_SCREENS = ["home", "leads", "inq", "wait", "sessions", "cap", "analytics", "talks", "testimonials", "surveys", "finder", "pitch", "feas"];
+function tabBarOn() { return S.auth.status === "in" && TAB_SCREENS.includes(S.screen || "home"); }
+function tabBar() {
+  if (!tabBarOn()) return null;
+  const NC = newCounts(), nNew = NC.wait + NC.inq + NC.leads, sc = S.screen || "home";
+  const tab = (label, active, onclick, badge) => el("button", { class: "tab", "aria-current": active ? "page" : null, onclick },
+    el("span", null, label), badge ? el("span", { class: "tbadge", "aria-label": badge + " new" }, String(badge)) : null);
+  const to = (screen, pre) => () => { if (pre) pre(); S.screen = screen; render(); window.scrollTo(0, 0); };
+  return el("nav", { class: "tabbar", "aria-label": "Main" },
+    tab("Home", sc === "home", to("home")),
+    tab("Leads", ["leads", "inq", "wait"].includes(sc), () => openInbox("leads"), nNew),
+    tab("Materials", sc === "sessions", to("sessions", () => { S.sMsg = ""; S.sErrs = []; })),
+    tab("Sites", sc === "cap", to("cap", () => { S.cap.status = "idle"; S.cap.msg = ""; capLoad(); })),
+    tab("Analytics", sc === "analytics", to("analytics", () => { if (S.met) S.met.status = "idle"; metLoad(); })));
 }
 
 /* ==========================================================================
@@ -213,8 +231,3 @@ const CAPS_BUILTIN = {
     office: { chatgpt: { v: "partial", n: "Can produce files from chat, quality varies. Check results.", c: "general" }, claude: { v: "yes", n: "Creates Excel, PowerPoint and Word files.", s: "https://ai.zenken.co.jp/en/post/claude-plan-comparison/", c: "sourced" }, gemini: { v: "partial", n: "Builds in Google Docs, Sheets and Slides, then can export.", s: "https://9to5google.com/2026/03/17/google-ai-pro-ultra-features", c: "sourced" }, copilot: { v: "yes", n: "Inside Word, Excel and PowerPoint.", s: "https://www.microsoft.com/en-US/microsoft-365-copilot/business", c: "sourced" } },
     web: { chatgpt: { v: "yes", n: "Deep Research.", s: "https://www.zapier.com/blog/chatgpt-plus", c: "sourced" }, claude: { v: "yes", n: "Research mode.", s: "https://claude.com/", c: "sourced" }, gemini: { v: "yes", n: "Deep Research.", s: "https://gemini.google/fm/subscriptions/?hl=en-GB", c: "sourced" }, copilot: { v: "yes", n: "Researcher agent.", s: "https://www.trustedtechteam.com/blogs/microsoft-365/microsoft-365-copilot-business-everything-you-need-to-know", c: "sourced" } },
     team: { chatgpt: { v: "partial", n: "Plus is personal. Shared workspace needs ChatGPT Team seats.", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "partial", n: "Plus is personal. Claude Team has a 5-seat minimum.", s: "https://aherisystems-com.pages.dev/tools/claude/features", c: "sourced" }, gemini: { v: "partial", n: "AI Pro is personal (sharing with up to 5 family members). Business teams use Workspace plans.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "yes", n: "Per-user licences, up to 300 users.", s: "https://samexpert.com/microsoft-365-copilot-licensing/", c: "sourced" } },
-    priv: { chatgpt: { v: "partial", n: "Team plans do not train on business data by default. No plan makes anyone Law 25 compliant.", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "partial", n: "Check the data and training settings. No plan makes anyone Law 25 compliant.", c: "general" }, gemini: { v: "partial", n: "Google says Gemini in Workspace apps does not train on your content. No plan makes anyone Law 25 compliant.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "partial", n: "Enterprise data protection keeps prompts inside the Microsoft 365 boundary. Still needs the client's privacy review.", s: "https://www.microsoft.com/en-za/microsoft-365-copilot/business", c: "sourced" } },
-    cost: { chatgpt: { v: "yes", n: "$20 USD (Team about $25 to $30).", s: "https://www.cometapi.com/2025-chatgpt-plus-pro-team-version-comparison/", c: "sourced" }, claude: { v: "yes", n: "$20 USD.", s: "https://claude.com/pricing/pro", c: "sourced" }, gemini: { v: "yes", n: "$19.99 USD.", s: "https://techcabal.com/2026/06/05/google-ai-subscription-plans-explained/", c: "sourced" }, copilot: { v: "partial", n: "About $21 USD per user plus a Microsoft 365 Business plan (bundles about $27 to $43).", s: "https://samexpert.com/microsoft-365-copilot-licensing/", c: "sourced" } }
-  }
-};
-const FX_V = ["yes", "partial", "no", "unknown"];

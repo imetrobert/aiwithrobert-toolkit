@@ -1,4 +1,4 @@
-[index.html lines 1250-1465; generated piece, edit index.html itself]
+[index.html lines 1257-1472; generated piece, edit index.html itself]
 function backupText(list) { return JSON.stringify({ app: "awr-toolkit", backup_version: 2, exported_at: new Date().toISOString(), sessions: list }, null, 1); }
 function importBackup(text) {
   if (!text || text.length > LIMITS.backup) return { errors: [t("b_big")] };

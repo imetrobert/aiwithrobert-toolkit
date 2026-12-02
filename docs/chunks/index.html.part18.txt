@@ -1,4 +1,4 @@
-[index.html lines 3401-3562; generated piece, edit index.html itself]
+[index.html lines 3426-3587; generated piece, edit index.html itself]
 function ptScreen() {
   const o = PT.o, say = m => { PT.msg = m; render(); }, go = st => { PT.stage = st; PT.err = ""; PT.msg = ""; render(); window.scrollTo(0, 0); };
   const lab = (label, ...kids) => el("label", { class: "muted", style: "display:block;margin:10px 0 2px" }, label, ...kids);

@@ -1,16 +1,4 @@
-[index.html lines 3776-4029; generated piece, edit index.html itself]
-
-/* Optional second message for the same AI chat: makes the first reply more specific to this client. */
-function sharpenPrompt() {
-  return ["Review the JSON you just produced against the intake I gave you. Make it more specific to this client. Do this silently, then send the full corrected JSON.",
-    "- Go through every section, practice prompt, workflow, slide, tip and question. Apply the swap test: if it could appear unchanged in a deliverable for a different client in a different line of work, rewrite it around this client's own details (their role, named tools, named tasks, documents, kinds of email, their own words) or remove it.",
-    "- Fill in every prompt with what the intake already answers. Leave at most one or two [placeholders], only for what changes each time.",
-    "- Rename any title that names a general skill so that it names the client's real task.",
-    "- Put what matters most to this client first and give it the most depth. Do not add items to reach a count.",
-    "- Do not invent facts, tools, clients, numbers or results that are not in the intake. Keep every safety and privacy caution.",
-    "- Keep exactly the same JSON format: same top-level fields and values for schema_version, session_type, output_type and language, and only the block types and fields used before.",
-    JSON_RULES].join("\n");
-}
+[index.html lines 3807-4048; generated piece, edit index.html itself]
 function sharpenBox() {
   const m = el("span", { class: "muted", role: "status", style: "display:block" });
   return el("div", { class: "note" }, el("b", null, "Optional: make it more specific"),

@@ -1,4 +1,4 @@
-[index.html lines 1072-1249; generated piece, edit index.html itself]
+[index.html lines 1079-1256; generated piece, edit index.html itself]
 function cloudLine() {
   const c = S.cloud || { status: "idle" };
   const txt = { idle: "Cloud sync: waiting", syncing: "Cloud sync: syncing...", ok: "Cloud sync: saved to your private account" + (c.at ? " (" + new Date(c.at).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" }) + ")" : ""),
