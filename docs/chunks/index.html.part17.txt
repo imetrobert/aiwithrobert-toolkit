@@ -1,4 +1,4 @@
-[index.html lines 3267-3425; generated piece, edit index.html itself]
+[index.html lines 3268-3426; generated piece, edit index.html itself]
 const ptT = (o, L) => o.brand === "seniors" ? Object.assign({}, PT_TXT[L], PT_SEN[L]) : PT_TXT[L];
 const ptSig = o => o.brand === "seniors" ? "Robert Simon\nAI with Robert for Seniors\n514-250-8491 | seniors@aiwithrobert.com" : "Robert Simon\nAI with Robert for Business\n514-250-8491 | biz@aiwithrobert.com";
 const PT_FIELDS = L => ["headline_" + L, "intro_" + L, "email_subject_" + L, "email_body_" + L, "linkedin_" + L];

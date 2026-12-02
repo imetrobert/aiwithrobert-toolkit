@@ -1,4 +1,4 @@
-[index.html lines 3807-4048; generated piece, edit index.html itself]
+[index.html lines 3808-4049; generated piece, edit index.html itself]
 function sharpenBox() {
   const m = el("span", { class: "muted", role: "status", style: "display:block" });
   return el("div", { class: "note" }, el("b", null, "Optional: make it more specific"),

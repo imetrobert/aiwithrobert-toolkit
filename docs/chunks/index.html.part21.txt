@@ -1,4 +1,4 @@
-[index.html lines 4049-4369; generated piece, edit index.html itself]
+[index.html lines 4050-4370; generated piece, edit index.html itself]
 function deckHtml(d) {
   const doc = document.implementation.createHTMLDocument(d.title);
   doc.documentElement.setAttribute("lang", d.language);

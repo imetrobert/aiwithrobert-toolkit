@@ -1,4 +1,4 @@
-[index.html lines 2551-2720; generated piece, edit index.html itself]
+[index.html lines 2552-2721; generated piece, edit index.html itself]
 
 /* Website preview: the table that is live on biz.aiwithrobert.com and what a visitor sees for any answers (same wording and rules as js/feascheck.js there). */
 const WS_TOOLS = [["chatgpt", "ChatGPT"], ["claude", "Claude"], ["gemini", "Gemini"], ["copilot", "Microsoft Copilot"]];

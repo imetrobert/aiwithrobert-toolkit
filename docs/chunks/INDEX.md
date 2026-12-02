@@ -5,7 +5,7 @@ then open ONLY that piece's link. Each piece is about 25 KB. To change code, quo
 text from the piece and give the new text; Robert edits the real file in GitHub, never docs/chunks/.
 Rebuilt automatically on every push (workflow "Chunks for free Claude").
 
-## index.html (621 KB, 4655 lines)
+## index.html (621 KB, 4656 lines)
 
 - part 1: lines 1-221 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part1.txt
 - part 2: lines 222-224 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part2.txt
@@ -25,30 +25,30 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
   okUrl, cleanCaps, bad, normBuiltin, loadCaps, fxEval, has, fxAge, fxLines, money, fxCost, costText, fxFee, fxWording, fxRefreshPrompt
 - part 10: lines 1881-2140 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part10.txt
   fxDocBuild, mny, lab, asked, fxMakeDoc, fxSetLang, openFeas, fxSave, sbReq, capErr, capState, capFmt, capReopen, capWindow, capLocal, capLoad, capSave, capScreen, seenGet, seenSet, unseenLeads, unseenLeadsSet, newCounts, markSeenNow, openInbox, inboxTabs, newPill, newStyle, wlLoad, wlSet (+9 more)
-- part 11: lines 2141-2331 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part11.txt
+- part 11: lines 2141-2332 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part11.txt
   waitScreen, inqLoad, capsPublish, feasNote, siteResults, top, block, askS, askB, gaSaved, gaSave, metLoad, metricsBlock, sum, analyticsScreen, leadSources, rows, label, leadOriginOf, leadOrigins
-- part 12: lines 2332-2550 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part12.txt
+- part 12: lines 2333-2551 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part12.txt
   inqAutoLeads, wlAutoLeads, inqSet, inqDelete, inqToLead, inqToFeas, wlToFeas, leadToFeas, savedContacts, contactPicker, draw, inqScreen, parseInquiry, push, applyInquiry, fxCallPrompt, parseCallReply, applyCallReply
-- part 13: lines 2551-2720 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part13.txt
+- part 13: lines 2552-2721 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part13.txt
   wsState, wsLoad, wsDeviceTable, wsScreen, chip, pick, verdict, feasScreen, say, sayCap
-- part 14: lines 2721-2909 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part14.txt
+- part 14: lines 2722-2910 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part14.txt
   cleanTalk, talkSlug, talkUrl, talkQr, talkPng, talksState, talkLoad, talkSave, talkDelete, talkResults, talkMail, talksScreen, fmt, blank, form, sel, card, qrBox, gUrl, cleanTm, tmShown, tmReady, tmState, tmLoad, tmSave, nextDailyRun, tmSyncBox, close, tmDelete, tmOpen (+1 more)
-- part 15: lines 2910-3065 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part15.txt
+- part 15: lines 2911-3066 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part15.txt
   tmMail, tmScreen, form, inp, sel, area, card, todayLoad, todayCard, days, row, goLeads, goTalks, money2, openReply, rpPrompt, rpRead, rpScreen, lab
-- part 16: lines 3066-3266 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part16.txt
+- part 16: lines 3067-3267 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part16.txt
   ipScrub, ipLeads, openIntakePrefill, ipFacts, need, ipQs, ipPrompt, ipRead, find, ipShow, ipApply, ipScreen, card, lab, chip, flWhen, openFlyer, flyerPage, flPdf, flyerScreen, chg, field
-- part 17: lines 3267-3425 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part17.txt
+- part 17: lines 3268-3426 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part17.txt
   ptT, ptSig, PT_FIELDS, ptLangs, ptSlug, ptAnchor, ptLink, ptLocalDay, ptPrompt, ptFlags, ptFixPrompt, ptRead, one, para, ptEmail, ptPage, card, step, ptPdf, ptLogoFile, ptAddLead, email, note
-- part 18: lines 3426-3587 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part18.txt
+- part 18: lines 3427-3588 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part18.txt
   ptScreen, lab, inp, fdLoad, fdSave, fdTypes, fdKey, fdInLeads, fdPrompt, fdRead, pick, one, lookalikeStart, fdSend, ptTryLogo
-- part 19: lines 3588-3806 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part19.txt
+- part 19: lines 3589-3807 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part19.txt
   ptNext, fdScreen, lab, card, secHead, pstep, switchBrand, brandSwitch, homeScreen, isAnswered, intakeScreen, refresh, hubScreen, sharpenPrompt
-- part 20: lines 3807-4048 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part20.txt
+- part 20: lines 3808-4049 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part20.txt
   sharpenBox, composerScreen, fmt, isStr, shorten, readAiJson, tryP, fixed, open, validateText, top, docL, renderDeliverable, lines, chunkArr, sentenceGroups, deckSlides, foot, add, deckPreview, previewOf
-- part 21: lines 4049-4369 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part21.txt
+- part 21: lines 4050-4370 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part21.txt
   deckHtml, slug, standaloneHtml, plainText, list, loadScriptOnce, pdfBuild, newPage, exportPanel, runValidation, importScreen, textField, listField, tableField, build, cell, blockEditor, saveNow, curSig, isDirty, goStart, leaveModal, nameField, saveBar, editScreen
-- part 22: lines 4370-4581 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part22.txt
+- part 22: lines 4371-4582 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part22.txt
   svEmpty, svState, svB64, svPdfImages, svParse, arr, svGemini, svMerge, svErr, svLoad, svCsv, svPick, surveysScreen, stat, drawList, svField, set, svReviewBlock
-- part 23: lines 4582-4655 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part23.txt
+- part 23: lines 4583-4656 https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/chunks/index.html.part23.txt
   svSave, svStart, svAddScreen, svRun, render
 

@@ -1,4 +1,4 @@
-[index.html lines 2141-2331; generated piece, edit index.html itself]
+[index.html lines 2141-2332; generated piece, edit index.html itself]
 function waitScreen() {
   const all = S.cap.wl || [], f = S.cap.wlFilter, list = all.filter(x => f === "all" ? x.status !== "archived" : f === "archived" ? x.status === "archived" : x.status === "new");
   const filt = el("div", { class: "seg dark", role: "group", "aria-label": "Filter waitlist", style: "margin:0 0 12px" }, [["new", "New (" + all.filter(x => x.status === "new").length + ")"], ["all", "All"], ["archived", "Archived"]].map(([k, n]) => el("button", { "aria-pressed": String(f === k), onclick: () => { S.cap.wlFilter = k; render(); } }, n)));
@@ -129,6 +129,7 @@ function analyticsScreen() {
     const inp = el("input", { type: "url", maxlength: "600", value: saved[site] || "", placeholder: "Paste your saved " + name + " report link", "aria-label": "Saved " + name + " analytics link", onchange: e => { const v = e.target.value.trim().replace(/^https:\/\/datastudio\.google\.com\//, "https://lookerstudio.google.com/"); gaSave(site, /^https:\/\/(analytics|lookerstudio)\.google\.com\//.test(v) ? v : ""); render(); } });
     return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, name),
       saved[site] ? el("a", { class: "btn primary", style: "display:block;text-align:center;margin-bottom:8px", href: saved[site], target: "_blank", rel: "noopener" }, "Open my saved " + name + " view") : null,
+      el("p", { class: "muted", style: "margin:6px 0" }, "On iPhone these links open the Google Analytics app, which ignores the report and starts on its home page. To land on the right report, open them in Safari: press and hold a link and choose Open (not Open in Analytics). Or, once in the app, tap analytics.google.com at the top right: your iPhone then keeps opening these links in Safari."),
       ...GA_LINKS.map(l => el("a", { class: "btn sm", style: "display:block;margin:6px 0;text-align:left", href: GA_BASE + l[1], target: "_blank", rel: "noopener" }, l[0])),
       el("p", { class: "muted", style: "margin:10px 0 4px" }, "Your saved view: in Google Analytics open a report, add a filter or comparison where Site = " + siteVal + ", then copy the page address and paste it here (kept on this device only)."), inp);
   };
