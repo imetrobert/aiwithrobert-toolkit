@@ -1426,16 +1426,18 @@ function leadNext(r, cur) {
     el("span", { style: "flex:1 1 100%;font-weight:600" }, (a[k] ? "\u2713 " : "") + label + (a[k] ? ": sent " + a[k] : due.includes(k) ? ": due now" : ": suggested " + fmtDay(t0 + d * 864e5))),
     a[k] ? go("Undo", () => saveLead(r, { after: Object.assign({}, a, { [k]: "" }) })) : [mail("Copy email", k), go("Mark sent", () => saveLead(r, { after: Object.assign({}, a, { [k]: todayStr() }) }))])); };
   /* Opens a new invoice in the invoicing app with this client filled in (read by applyLeadParams() in that app's InvoiceForm.jsx). */
-  const invoiceUrl = "https://invoices.aiwithrobert.com/#/invoice/new?" + new URLSearchParams({ brand: r.brand, lead_name: person || "", lead_email: email, lead_org: biz && r.name && r.name !== person ? r.name : "", lead_lang: r.lang === "fr" ? "fr" : "en" }).toString();
-  const inv = el("a", { class: "btn sm primary", href: invoiceUrl, target: "_blank", rel: "noopener", style: "text-decoration:none" }, "Create invoice");
+  const qp = biz && r.feas ? fxQuoteParams(r.feas) : null;
+  const invoiceUrl = "https://invoices.aiwithrobert.com/#/invoice/new?" + new URLSearchParams(Object.assign({ brand: r.brand, lead_name: person || "", lead_email: email, lead_org: biz && r.name && r.name !== person ? r.name : "", lead_lang: r.lang === "fr" ? "fr" : "en" },
+    qp ? { quote: qp.quote, discount: String(qp.discount) } : {})).toString();
+  const inv = el("a", { class: "btn sm primary", href: invoiceUrl, target: "_blank", rel: "noopener", style: "text-decoration:none" }, qp ? "Create invoice (quoted " + money(qp.total).replace(" CAD", "") + " filled in)" : "Create invoice");
   const N = (biz ? {
     new: ["Run the feasibility check for this lead.", [go("Start feasibility check", () => leadToFeas(r), true)]],
     checked: ["The check is done. Invite them to a free 15-minute call. (The website already showed them the booking button.)", [mail("Copy invitation email", "invite"), move("Mark invited", "contacted"), move("Call booked", "booked")]],
     waiting: ["On the waitlist. Nothing to do until a spot opens, then send the follow-up.", [mail("Copy follow-up email", "reopen"), move("Mark invited", "contacted")]],
     contacted: ["Invited. When the booking arrives in your calendar, mark the call.", [move("Call booked", "booked", true)]],
     booked: ["After the call, build the proposal from the saved check.", [r.feas ? go("Open check and build proposal", () => openFeas(r), true) : go("Start feasibility check", () => leadToFeas(r), true), move("Proposal sent", "proposal")]],
-    proposal: ["Proposal sent. Record the outcome.", [move("Won", "won", true), go("Lost", () => changeStage(r, "lost"))]],
-    won: ["Won. Create the invoice (the button opens a new invoice with the client filled in). After the work is delivered, start the follow-up.", [inv, move("Start after-session follow-up", "after")]],
+    proposal: ["Proposal sent. Record the outcome. When they accept, tap Won: the invoice button then fills in the quoted lines.", [move("Won", "won", true), go("Lost", () => changeStage(r, "lost"))]],
+    won: ["Won. Create the invoice: it opens with the client and, when a check is saved, the quoted lines and bundle saving filled in (check before sending). After the work is delivered, start the follow-up.", [inv, move("Start after-session follow-up", "after")]],
     after: ["After the session: thank them, ask for a review or testimonial, then check in about a month later. Archive the lead when all three are sent.", [afterRows(), go("Save a testimonial reply", () => tmStart(r))]],
     lost: ["Closed as lost. Archive it when you no longer need it.", []]
   } : {
@@ -1763,6 +1765,19 @@ function fxLines(f, ev) {
   return L;
 }
 const money = n => "$" + Math.round(n).toLocaleString("en-CA") + " CAD";
+/* Quote -> invoice (2026-12-01): the proposal's price lines as invoicing-app service ids, so "Create invoice" on a
+   won lead opens a new invoice with the quoted lines and bundle saving filled in. Ids must match BUSINESS_SERVICES in
+   the invoicing repo (src/lib/services.js); read by quoteLines() in its InvoiceForm.jsx. */
+function fxQuoteParams(f) {
+  const caps = loadCaps(), tool = f && caps.tools.find(x => x.id === f.tool);
+  if (!tool) return null;
+  const Q = fxLines(f, fxEval(caps, tool.id, f.reqs)), parts = [];
+  if (Q.assess) parts.push((f.users <= FX_PRICE.assessSmallMax ? "biz-assessment-small" : "biz-assessment-large") + "*1");
+  if (f.flows) parts.push("biz-workflow*" + f.flows);
+  if (Q.cond) parts.push("biz-condition*" + (Q.n * f.flows));
+  if (Q.train) { parts.push("biz-training*1"); const extra = Math.max(0, f.train - FX_PRICE.trainingIncluded); if (extra) parts.push("biz-training-extra*" + extra); }
+  return parts.length ? { quote: parts.join(","), discount: Q.saving || 0, total: Q.total } : null;
+}
 function fxCost(tool, users, rate) {
   if (!tool.usd) return null;
   let lo = tool.usd[0], hi = tool.usd[1];
