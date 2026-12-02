@@ -29,6 +29,13 @@ header.top{background:var(--navy);color:#fff;padding:calc(env(safe-area-inset-to
 .seg.dark button{color:var(--navy);flex:1;min-height:48px}
 .seg.dark button[aria-pressed=true]{background:var(--blue);color:var(--onblue)}
 main{padding:16px 16px calc(28px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto}
+main.withtabs{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:#fff;border-top:1px solid #d0d5dd;padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -2px 10px rgba(16,24,40,.08)}
+.tabbar .tab{flex:1;min-height:52px;border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:#475467;position:relative;border-radius:10px;cursor:pointer}
+.tabbar .tab[aria-current=page]{color:var(--navy);background:#eef2f7}
+.tabbar .tab[aria-current=page]::before{content:"";position:absolute;top:0;left:25%;right:25%;height:3px;border-radius:3px;background:var(--blue)}
+.tabbar .tbadge{position:absolute;top:4px;right:calc(50% - 30px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#B42318;color:#fff;font-size:11px;line-height:18px}
+.bpill.bswitch{border:1px solid rgba(255,255,255,.6);cursor:pointer;font:inherit;font-size:11px;font-weight:700;min-height:34px;padding:4px 10px}
 h1{color:var(--navy);font-size:26px;line-height:1.2;margin:8px 0 12px}
 h2{color:var(--navy);font-size:19px;margin:18px 0 8px}
 p{margin:8px 0}
@@ -1633,8 +1640,26 @@ function shell(...content) {
     ["en", "fr"].map(code => el("button", { "aria-pressed": String(S.ui === code), onclick: () => { S.ui = code; render(); } }, code.toUpperCase())));
   const back = headerBack();
   return el("div", null,
-    el("header", { class: "top" }, back, el("div", { class: "brand" }, el("img", { class: "hlogo", style: "flex:none", src: LOGO_TK, alt: "AI with Robert Toolkit" }), el("div", { style: "min-width:0" }, el("div", null, brand.name, el("span", { class: "bpill" }, S.brand === "seniors" ? "SENIORS" : "BUSINESS")), el("small", { style: "display:block;font-weight:400;font-size:12px;opacity:.85" }, t("appTitle")))), el("img", { class: "hlogo br", src: brand.logo, alt: brand.name })),
-    el("main", null, S.saveErr ? el("div", { class: "err", role: "alert" }, t("saveErr")) : null, content, el("footer", null, BRANDING.appFooter)));
+    el("header", { class: "top" }, back, el("div", { class: "brand" }, el("img", { class: "hlogo", style: "flex:none", src: LOGO_TK, alt: "AI with Robert Toolkit" }), el("div", { style: "min-width:0" }, el("div", null, brand.name, el("button", { class: "bpill bswitch", "aria-label": "Brand: " + (S.brand === "seniors" ? "Seniors" : "Business") + ". Tap to switch", onclick: () => switchBrand(S.brand === "seniors" ? "business" : "seniors") }, (S.brand === "seniors" ? "SENIORS" : "BUSINESS") + " \u21c4")), el("small", { style: "display:block;font-weight:400;font-size:12px;opacity:.85" }, t("appTitle")))), el("img", { class: "hlogo br", src: brand.logo, alt: brand.name })),
+    el("main", { class: tabBarOn() ? "withtabs" : "" }, S.saveErr ? el("div", { class: "err", role: "alert" }, t("saveErr")) : null, content, el("footer", null, BRANDING.appFooter)),
+    tabBar());
+}
+/* Bottom tab bar (2026-12-01): one tap to the places used most. Hidden while building or editing a session,
+   where the sticky Start/Save bar needs the room. */
+const TAB_SCREENS = ["home", "leads", "inq", "wait", "sessions", "cap", "analytics", "talks", "testimonials", "surveys", "finder", "pitch", "feas"];
+function tabBarOn() { return S.auth.status === "in" && TAB_SCREENS.includes(S.screen || "home"); }
+function tabBar() {
+  if (!tabBarOn()) return null;
+  const NC = newCounts(), nNew = NC.wait + NC.inq + NC.leads, sc = S.screen || "home";
+  const tab = (label, active, onclick, badge) => el("button", { class: "tab", "aria-current": active ? "page" : null, onclick },
+    el("span", null, label), badge ? el("span", { class: "tbadge", "aria-label": badge + " new" }, String(badge)) : null);
+  const to = (screen, pre) => () => { if (pre) pre(); S.screen = screen; render(); window.scrollTo(0, 0); };
+  return el("nav", { class: "tabbar", "aria-label": "Main" },
+    tab("Home", sc === "home", to("home")),
+    tab("Leads", ["leads", "inq", "wait"].includes(sc), () => openInbox("leads"), nNew),
+    tab("Materials", sc === "sessions", to("sessions", () => { S.sMsg = ""; S.sErrs = []; })),
+    tab("Sites", sc === "cap", to("cap", () => { S.cap.status = "idle"; S.cap.msg = ""; capLoad(); })),
+    tab("Analytics", sc === "analytics", to("analytics", () => { if (S.met) S.met.status = "idle"; metLoad(); })));
 }
 
 /* ==========================================================================
@@ -2576,7 +2601,7 @@ function wsScreen() {
     el("p", { class: "muted" }, T.note + tbl.verified + T.note2),
     el("div", { class: "card" }, el("strong", null, w.cap ? T.capT : T.nextT), el("p", null, w.cap ? T.cap : T.next), w.cap ? null : el("div", null, el("span", { class: "btn primary" }, T.book)),
       el("button", { class: "btn link", onclick: () => { w.cap = !w.cap; render(); } }, w.cap ? "Show it when open for calls" : "Show it when at capacity")),
-    el("h2", null, "Full table (all plans)"), matrix,
+    el("h2", null, "Full table (all plans)"), el("p", { class: "muted", style: "margin-top:-4px" }, "Swipe the table sideways to see every plan."), matrix,
     el("button", { class: "btn link", onclick: () => { S.screen = "feas"; render(); window.scrollTo(0, 0); } }, "Back to Feasibility"));
 }
 function feasScreen() {
@@ -3632,21 +3657,15 @@ const BRAND_TOOLS = {
   seniors: "Seniors workshop materials (handout, workbook, deck, survey), Surveys, Speaking engagements, and the Prospect finder and Pitch builder for organizations that serve seniors.",
   business: "Business session packs, the Feasibility check with proposals and client documents, Site availability, and the Prospect finder and Pitch builder for local businesses."
 };
+function switchBrand(key) { if (S.brand === key) return; S.brand = key; S.sel = [BASE[key]]; S.typeId = BASE[key]; render(); window.scrollTo(0, 0); }
 function brandSwitch() {
-  const mk = key => {
-    const b = BRANDING.brands[key], c = b.colors, on = S.brand === key, fg = c.onAccent || "#fff";
-    return el("button", { class: "bswb", "aria-pressed": String(on), "aria-label": b.name + (on ? " (selected)" : ""), style: on ? "background:" + c.blue + ";border-color:" + c.navy + ";color:" + fg : "border-color:" + c.blue,
-      onclick: () => { if (S.brand === key) return; S.brand = key; S.sel = [BASE[key]]; S.typeId = BASE[key]; render(); window.scrollTo(0, 0); } },
-      on ? el("span", { class: "bsel" }, "SELECTED") : null, el("img", { src: b.logo, alt: "" }),
-      el("b", null, key === "seniors" ? "Seniors" : "Business"), el("small", { style: on ? "color:" + fg : "" }, key === "seniors" ? "Workshops for older adults and the groups that serve them" : "Consulting for small businesses"));
-  };
-  const cur = BRANDING.brands[S.brand], c = cur.colors;
-  return el("div", { class: "bsw" },
-    el("h2", null, "Which brand are you working in?"),
-    el("p", { class: "sub" }, "Check this first. It changes the tools below, the wording and branding of everything you build, and which finder and pitch you get."),
-    el("div", { class: "bswg", role: "group", "aria-label": "Brand" }, mk("seniors"), mk("business")),
-    el("div", { class: "bnd", role: "status", style: "background:" + c.light + ";border-left:10px solid " + c.blue + ";color:#1f2933" },
-      el("strong", null, "You are working in: " + cur.name), BRAND_TOOLS[S.brand]));
+  /* The big two-card picker was replaced (2026-12-01) by the brand pill in the header, which switches with one tap.
+     This band still says which brand is active and what it changes. */
+  const cur = BRANDING.brands[S.brand], c = cur.colors, other = S.brand === "seniors" ? "business" : "seniors";
+  return el("div", { class: "bnd", role: "status", style: "background:" + c.light + ";border-left:10px solid " + c.blue + ";color:#1f2933" },
+    el("strong", null, "You are working in: " + cur.name), BRAND_TOOLS[S.brand],
+    el("button", { class: "btn link", style: "margin-top:6px;padding:6px 0;text-align:left", onclick: () => switchBrand(other) },
+      "Switch to " + BRANDING.brands[other].name + " (or tap the pill at the top)"));
 }
 function homeScreen() {
   const NC = newCounts(), nTot = NC.wait + NC.inq + NC.leads;
@@ -3672,12 +3691,12 @@ function homeScreen() {
     todayCard(), banner, capsStripe, brandSwitch(),
     el("h1", null, t("homeTitle")),
     el("p", { class: "muted" }, t("homeSub")),
-    secHead("Win clients", "Your sales pipeline. Each step feeds the next: work from top to bottom.", true),
-    pstep(1, el("button", { class: "btn", onclick: () => { S.screen = "analytics"; render(); window.scrollTo(0, 0); if (S.met) S.met.status = "idle"; metLoad(); } }, "Website metrics and analytics"), "Who visits your websites and what they do. Shows what is bringing people in."),
+    secHead("Win clients", "Your sales pipeline: leads first, then finding and pitching new clients, then checking what brings people in.", true),
+    pstep(1, el("button", { class: "btn", style: newStyle(NC.leads), onclick: () => openInbox("leads") }, "Leads", newPill(NC.leads)), S.brand === "business" ? "Every lead lands here: website checks, messages, your pitches and talk QR codes. Open one to run its feasibility check." : "Every lead lands here: website messages, your pitches and talk QR codes. A won lead gets an invoice, then the after-session follow-up.", S.brand !== "business"),
     pstep(2, el("button", { class: "btn", onclick: () => { fdLoad(); FD.msg = ""; FD.err = ""; FD.f.brand = S.brand; FD.stage = FD.items.some(x => (x.brand || "business") === S.brand) ? "list" : "form"; S.screen = "finder"; render(); window.scrollTo(0, 0); } }, "Prospect finder: " + (S.brand === "seniors" ? "seniors organizations" : "businesses")), "Tick the ones to target and send them to the Pitch builder."),
     pstep(3, el("button", { class: "btn", onclick: () => { PT.msg = ""; PT.err = ""; if (!PT.queue.length && !PT.out && !PT.o.company.trim()) PT.o.brand = S.brand; S.screen = "pitch"; render(); window.scrollTo(0, 0); } }, "Pitch builder: find clients"), "Writes the email, PDF and LinkedIn message. Marking a pitch as sent adds it to Leads."),
-    pstep(4, el("button", { class: "btn", style: newStyle(NC.leads), onclick: () => openInbox("leads") }, "Leads", newPill(NC.leads)), S.brand === "business" ? "Every lead lands here: website checks, messages, your pitches and talk QR codes. Open one to run its feasibility check." : "Every lead lands here: website messages, your pitches and talk QR codes. A won lead gets an invoice, then the after-session follow-up.", S.brand !== "business"),
-    S.brand === "business" ? pstep(5, el("button", { class: "btn", onclick: () => { S.sid = null; S.name = ""; S.feasSaved = null; S.lead = null; lastSaved = ""; S.fx = { tool: "claude", reqs: [], request: "", msg: "", imp: "", users: 5, flows: 1, assess: false, train: 0 }; S.screen = "feas"; render(); window.scrollTo(0, 0); } }, "Feasibility check: can the client's plan do it?"), "Can the client's plan do it? Builds the proposal; a won lead goes on to an invoice.", true) : null,
+    S.brand === "business" ? pstep(4, el("button", { class: "btn", onclick: () => { S.sid = null; S.name = ""; S.feasSaved = null; S.lead = null; lastSaved = ""; S.fx = { tool: "claude", reqs: [], request: "", msg: "", imp: "", users: 5, flows: 1, assess: false, train: 0 }; S.screen = "feas"; render(); window.scrollTo(0, 0); } }, "Feasibility check: can the client's plan do it?"), "Can the client's plan do it? Builds the proposal; a won lead goes on to an invoice.", true) : null,
+    pstep(S.brand === "business" ? 5 : 4, el("button", { class: "btn", onclick: () => { S.screen = "analytics"; render(); window.scrollTo(0, 0); if (S.met) S.met.status = "idle"; metLoad(); } }, "Website metrics and analytics"), "Who visits your websites and what they do. Shows what is bringing people in."),
     secHead("Run the sessions", "Prepare the session, deliver it, keep the materials."),
     el("div", { class: "card" },
       el("h2", { style: "margin-top:0" }, t("startNew")),
