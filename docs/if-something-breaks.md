@@ -1,6 +1,6 @@
 # If something breaks (read this first, then fix only what it names)
 
-0. **An email from GitHub says "Run failed":** open https://raw.githubusercontent.com/imetrobert/aiwithrobert-root/main/docs/WORKFLOW-ERRORS.md and follow only the row for this repo and workflow (it covers every workflow in every repo). Ask Robert for the last ~20 lines of the red step if he pasted only the email.
+0. **An email from GitHub says "Run failed":** open https://raw.githubusercontent.com/imetrobert/aiwithrobert-toolkit/main/docs/LAST-RED-RUN.md (the error lines, saved automatically) and https://raw.githubusercontent.com/imetrobert/aiwithrobert-root/main/docs/WORKFLOW-ERRORS.md, then follow only the row for this repo and workflow.
 1. **Red "Maintain" run or email:** open the run and read the last lines. Usual cause: a price drifted. `FX_PRICE` in `index.html` must equal the Pricing section on biz.aiwithrobert.com (and `llms.txt`, and `BUSINESS_SERVICES` in the invoicing app); fix the wrong side, then `python3 scripts/check_toolkit.py`.
 2. **JavaScript error or blank screen:** `python3 scripts/check_toolkit.py` reports the syntax error. Never read `index.html` whole; use `docs/code-map.md` and `grep -n`.
 3. **Sign-in or "no access":** grant the app `toolkit` at access.imetrobert.com. The shared Supabase login is used by every private app.
