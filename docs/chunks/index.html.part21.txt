@@ -1,4 +1,4 @@
-[index.html lines 4065-4385; generated piece, edit index.html itself]
+[index.html lines 4065-4385; generated piece: copy FIND text from here; the change file names index.html]
 function deckHtml(d) {
   const doc = document.implementation.createHTMLDocument(d.title);
   doc.documentElement.setAttribute("lang", d.language);

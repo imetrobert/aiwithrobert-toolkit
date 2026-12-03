@@ -1,4 +1,4 @@
-[index.html lines 2926-3081; generated piece, edit index.html itself]
+[index.html lines 2926-3081; generated piece: copy FIND text from here; the change file names index.html]
 function tmMail(row) {
   const d = row.d, m = TM_MAIL[d.lang === "fr" ? "fr" : "en"], about = d.context ? (d.lang === "fr" ? " (" + d.context + ")" : " (" + d.context + ")") : "";
   const gr = row.site === "seniors" ? "\n\n" + (d.lang === "fr" ? "Si vous avez une minute, un court avis Google aide d'autres aînés à trouver une aide de confiance : " : "If you also have a minute, a short Google review helps other seniors find help they can trust: ") + REVIEW_URL : "";
