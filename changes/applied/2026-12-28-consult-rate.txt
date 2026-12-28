@@ -1,6 +1,0 @@
-@@@ FILE: index.html
-@@@ FIND
-const FX_PRICE = { assessSmall: 900, assessLarge: 1800, assessSmallMax: 5, workflow: 2000, partialAdd: 500, training: 1500, trainingIncluded: 10, trainingExtra: 100, bundleOff: 0.1 };
-@@@ REPLACE
-const FX_PRICE = { assessSmall: 900, assessLarge: 1800, assessSmallMax: 5, workflow: 2000, partialAdd: 500, training: 1500, trainingIncluded: 10, trainingExtra: 100, bundleOff: 0.1, consultHourly: 175 };
-@@@ END
