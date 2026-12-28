@@ -1,4 +1,0 @@
-NOT APPLIED (2026-12-28): FILE: src/lib/services.js does not exist in this repo. Check the path (it is case-sensitive).
-
-Nothing in the repo was changed by this file.
-What to do: paste this note and the change file into free Claude and ask for a corrected change file.
