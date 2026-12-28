@@ -1752,7 +1752,7 @@ function fxEval(caps, toolId, reqIds) {
 }
 const CAPS_REFRESH_DAYS = 90;
 const fxAge = caps => { const d = Date.parse(caps.verified + "T00:00:00"); return Number.isFinite(d) ? Math.floor((Date.now() - d) / 86400000) : 999; };
-const FX_PRICE = { assessSmall: 900, assessLarge: 1800, assessSmallMax: 5, workflow: 2000, partialAdd: 500, training: 1500, trainingIncluded: 10, trainingExtra: 100, bundleOff: 0.1 };
+const FX_PRICE = { assessSmall: 900, assessLarge: 1800, assessSmallMax: 5, workflow: 2000, partialAdd: 500, training: 1500, trainingIncluded: 10, trainingExtra: 100, bundleOff: 0.1, consultHourly: 175 };
 /* Price lines for a proposal: optional assessment, workflows (+ conditions), optional training, and the bundle saving
    (assessment + 1 workflow + training together get bundleOff, rounded to $50). */
 function fxLines(f, ev) {
