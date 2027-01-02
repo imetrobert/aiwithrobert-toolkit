@@ -701,7 +701,7 @@ const UI = {
     a_error: "Could not reach the sign-in service. Try again.",
     sessionsTitle: "Saved sessions", noSessions: "Nothing saved yet. Your work saves automatically, and the Save button on each material saves it to your library.", open: "Open", exportOne: "Export", deleteOne: "Delete",
     confirmDelete1: "Delete this saved session from this device and your cloud account? This cannot be undone.", exportAll: "Export backup of all sessions", deleteAll: "Delete all saved sessions",
-    confirmDeleteAll: "Delete ALL saved sessions on this device AND in your cloud account? Export a backup first if you need one. This cannot be undone.", deletedAll: "All saved sessions were deleted.",
+    confirmDeleteAll: "Delete ALL of your own saved sessions on this device AND in your cloud account? Sessions created in another account stay. Export a backup first if you need one. This cannot be undone.", deletedAll: "Your saved sessions were deleted. Sessions created in another account stay.",
     importedN: "Imported: %s. Skipped (already have a newer copy): %s.", downloaded: "File downloaded.", saveErr: "Could not save to this device (storage full or blocked). Export a backup now.",
     localNote: "Saved on this device and in your private cloud account. Use Reuse inputs to start a new session from an earlier one. Backups and exports contain whatever you typed - handle them as confidential.",
     b_obj: "is not an object.", b_format: "This is not a toolkit backup file (expected the backup format this app exports).", b_big: "That file is too large to be a backup.",
@@ -762,7 +762,7 @@ const UI = {
     a_error: "Impossible de joindre le service de connexion. Réessayez.",
     sessionsTitle: "Séances enregistrées", noSessions: "Aucune séance enregistrée. Les séances s'enregistrent automatiquement sur cet appareil pendant que vous travaillez.", open: "Ouvrir", exportOne: "Exporter", deleteOne: "Supprimer",
     confirmDelete1: "Supprimer cette séance enregistrée? Cette action est irréversible.", exportAll: "Exporter une sauvegarde de toutes les séances", deleteAll: "Supprimer toutes les données de cet appareil",
-    confirmDeleteAll: "Supprimer TOUTES les séances enregistrées sur cet appareil? Exportez d'abord une sauvegarde au besoin. Cette action est irréversible.", deletedAll: "Toutes les séances enregistrées ont été supprimées.",
+    confirmDeleteAll: "Supprimer TOUTES vos séances enregistrées sur cet appareil et dans votre compte infonuagique? Les séances créées dans un autre compte restent. Exportez d'abord une sauvegarde au besoin. Cette action est irréversible.", deletedAll: "Vos séances enregistrées ont été supprimées. Les séances créées dans un autre compte restent.",
     importedN: "Importées : %s. Ignorées (copie plus récente déjà présente) : %s.", downloaded: "Fichier téléchargé.", saveErr: "Impossible d'enregistrer sur cet appareil (stockage plein ou bloqué). Exportez une sauvegarde maintenant.",
     localNote: "Enregistré uniquement sur cet appareil, non chiffré. Les sauvegardes et exports contiennent tout ce que vous avez saisi : traitez-les comme confidentiels. iOS peut effacer les données d'une application web après une longue inutilisation.",
     b_obj: "n'est pas un objet.", b_format: "Ce n'est pas un fichier de sauvegarde de la boîte à outils (format exporté par cette application attendu).", b_big: "Ce fichier est trop volumineux pour être une sauvegarde.",
@@ -941,6 +941,8 @@ const Auth = {
   load() { try { return JSON.parse(localStorage.getItem(AUTH.storageKey) || "null"); } catch (e) { return null; } },
   save(v) { try { localStorage.setItem(AUTH.storageKey, JSON.stringify(v)); } catch (e) {} },
   clear() { try { localStorage.removeItem(AUTH.storageKey); } catch (e) {} },
+  /* The signed-in account's id, read from the token itself (no extra request). Empty when signed out. */
+  uid() { const a = Auth.load(); if (!a || !a.access) return ""; try { return JSON.parse(atob(a.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""; } catch (e) { return ""; } },
   async api(path, body, token) {
     const c = new AbortController(), to = setTimeout(() => c.abort(), 12000);
     try {
@@ -1022,12 +1024,30 @@ function loginScreen() {
 
 /* ---- Saved sessions (localStorage, this device only) ---------------------- */
 /* ---- Cloud copy of saved sessions (table public.toolkit_sessions, see migration/toolkit_sessions.sql) ---- */
+/* test:cloud-plan start */
+/* Two accounts share one pipeline (2027-01-02): whoever holds the toolkit app_admin role reads every session in the
+   project, and may edit another account's session in place. A session carries its owner, so a save is routed to the row
+   that owns it: our own rows go through the upsert (user_id = the signed-in account), another account's row is updated
+   where it lives, never copied under our own id. */
+function cloudWritePlan(rows, myUid) {
+  const mine = [], other = [];
+  for (const x of rows || []) { if (x && x.owner && myUid && x.owner !== myUid) other.push(x); else if (x) mine.push(x); }
+  return { mine, other };
+}
+/* The newest copy of each session in a batch, by session id. Two accounts can hold the same session id, and the same
+   person's session saved under both accounts is exactly that: one entry, the newest. */
+function newestPerId(recs) {
+  const best = {};
+  for (const r of recs || []) { if (!r || !r.id) continue; if (!best[r.id] || (r.updated || 0) > (best[r.id].updated || 0)) best[r.id] = r; }
+  return best;
+}
+/* test:cloud-plan end */
 const Cloud = {
   started: false, queue: {}, timer: null, busy: false,
   async tok() {
     let a = Auth.load(); if (!a) return null;
     if (a.expires < Date.now() + 60000) { if ((await Auth.verify()) !== "ok") return null; a = Auth.load(); }
-    let uid = ""; try { uid = JSON.parse(atob(a.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""; } catch (e) {}
+    const uid = Auth.uid();
     return uid ? { access: a.access, uid } : null;
   },
   async req(method, path, body, prefer) {
@@ -1045,28 +1065,44 @@ const Cloud = {
   push(rec) { if (S.auth.status !== "in") return; Cloud.queue[rec.id] = rec; clearTimeout(Cloud.timer); Cloud.timer = setTimeout(Cloud.flush, 2500); },
   async flush() {
     const rows = Object.values(Cloud.queue); Cloud.queue = {}; if (!rows.length) return;
+    const k = await Cloud.tok();
+    if (!k) { rows.forEach(x => { Cloud.queue[x.id] = x; }); return; }
+    const plan = cloudWritePlan(rows, k.uid);
     try {
-      const r = await Cloud.req("POST", "?on_conflict=user_id,id", rows.map(x => ({ id: x.id, data: x, updated_at: new Date(x.updated || Date.now()).toISOString() })), "resolution=merge-duplicates,return=minimal");
-      if (r.ok) Cloud.set("ok"); else { Cloud.fail(r); rows.forEach(x => { Cloud.queue[x.id] = x; }); }
+      let bad = null;
+      if (plan.mine.length) {
+        const r = await Cloud.req("POST", "?on_conflict=user_id,id", plan.mine.map(x => ({ id: x.id, data: x, updated_at: new Date(x.updated || Date.now()).toISOString() })), "resolution=merge-duplicates,return=minimal");
+        if (!r.ok) bad = r;
+      }
+      for (const x of plan.other) {
+        const r = await Cloud.req("PATCH", "?user_id=eq." + encodeURIComponent(x.owner) + "&id=eq." + encodeURIComponent(x.id), { data: x, updated_at: new Date(x.updated || Date.now()).toISOString() }, "return=minimal");
+        if (!r.ok) bad = r;
+      }
+      if (!bad) Cloud.set("ok"); else { Cloud.fail(bad); rows.forEach(x => { Cloud.queue[x.id] = x; }); }
     } catch (e) { Cloud.set("offline"); rows.forEach(x => { Cloud.queue[x.id] = x; }); }
     if (["home", "sessions"].includes(S.screen)) render();
   },
-  async remove(id) { if (S.auth.status !== "in") return; delete Cloud.queue[id]; try { const r = await Cloud.req("DELETE", "?user_id=eq.{uid}&id=eq." + encodeURIComponent(id)); if (!r.ok) Cloud.fail(r); } catch (e) { Cloud.set("offline"); } },
+  async remove(id, owner) { if (S.auth.status !== "in") return; delete Cloud.queue[id]; try { const r = await Cloud.req("DELETE", "?user_id=eq." + (owner ? encodeURIComponent(owner) : "{uid}") + "&id=eq." + encodeURIComponent(id)); if (!r.ok) Cloud.fail(r); } catch (e) { Cloud.set("offline"); } },
   async removeAll() { if (S.auth.status !== "in") return; Cloud.queue = {}; try { const r = await Cloud.req("DELETE", "?user_id=eq.{uid}"); if (!r.ok) Cloud.fail(r); else Cloud.set("ok"); } catch (e) { Cloud.set("offline"); } },
   /* Two-way merge: newest copy of each session wins. Everything from the cloud is validated like a backup file. */
   async sync() {
     if (Cloud.busy || S.auth.status !== "in") return; Cloud.busy = true; Cloud.set("syncing"); if (["home", "sessions"].includes(S.screen)) render();
     try {
-      const r = await Cloud.req("GET", "?select=id,data,updated_at&user_id=eq.{uid}&order=updated_at.desc&limit=" + LIMITS.sessions);
+      /* No user_id filter: the table's policy returns the account's own rows, and every row in the project for an
+         app_admin. That is the shared view: both accounts work on one pipeline. */
+      const r = await Cloud.req("GET", "?select=id,user_id,data,updated_at&order=updated_at.desc&limit=" + LIMITS.sessions);
       if (!r.ok || !Array.isArray(r.json)) { Cloud.fail(r); return; }
-      const local = Store.all(), byId = {}; local.forEach(x => { byId[x.id] = x; });
-      const cloud = {}, merged = local.slice(); let pulled = 0;
+      const got = [];
       for (const row of r.json) {
-        const c = cleanSession(row && row.data); if (c.error) continue;
-        cloud[c.rec.id] = c.rec;
-        const mine = byId[c.rec.id];
-        if (!mine) { merged.push(c.rec); pulled++; if (c.rec.lead && !c.rec.lead.archived) { const u = unseenLeads(); u.push(c.rec.id); unseenLeadsSet(u); } }
-        else if (c.rec.updated > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = c.rec; pulled++; }
+        const c = cleanSession(Object.assign({}, row && row.data, { owner: (row && row.user_id) || "", ownerMail: row && row.data && row.data.ownerMail })); if (c.error) continue;
+        got.push(c.rec);
+      }
+      const cloud = newestPerId(got), local = Store.all(), byId = {}; local.forEach(x => { byId[x.id] = x; });
+      const merged = local.slice(); let pulled = 0;
+      for (const id in cloud) {
+        const rec = cloud[id], mine = byId[id];
+        if (!mine) { merged.push(rec); pulled++; if (rec.lead && !rec.lead.archived) { const u = unseenLeads(); u.push(rec.id); unseenLeadsSet(u); } }
+        else if ((rec.updated || 0) > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = rec; pulled++; }
       }
       if (pulled && !Store.write(merged)) { Cloud.set("error", "storage"); return; }
       Store.all().forEach(x => { if (!cloud[x.id] || (x.updated || 0) > cloud[x.id].updated) Cloud.queue[x.id] = x; });
@@ -1094,7 +1130,7 @@ const Store = {
   all() { try { const a = JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } },
   write(a) { try { localStorage.setItem(STORE_KEY, JSON.stringify(a)); S.saveErr = false; return true; } catch (e) { S.saveErr = true; return false; } },
   upsert(rec) { const a = Store.all().filter(x => x.id !== rec.id); a.push(rec); return Store.write(a); },
-  remove(id) { Store.write(Store.all().filter(x => x.id !== id)); Cloud.remove(id); },
+  remove(id) { const r = Store.all().find(x => x.id === id); Store.write(Store.all().filter(x => x.id !== id)); Cloud.remove(id, r && r.owner); },
   clear() { try { localStorage.removeItem(STORE_KEY); } catch (e) {} S.saveErr = false; Cloud.removeAll(); }
 };
 let lastSaved = "";
@@ -1103,7 +1139,9 @@ function persist() {
   if (!S.sid || S.auth.status !== "in" || !["intake", "hub", "composer", "import", "edit", "feas"].includes(S.screen)) return;
   syncCur();
   if (!Object.keys(S.answers).length && !Object.keys(S.results).length && !Object.keys(S.pastes).length && !S.feasSaved && !S.lead) return;
-  const rec = { id: S.sid, brand: S.brand, sel: S.sel.slice(), typeId: S.typeId, lang: S.lang, name: S.name || "", created: S.created || Date.now(), updated: Date.now(), step: S.step, answers: S.answers, pastes: S.pastes, results: S.results, feas: S.feasSaved || null, lead: S.lead || null };
+  /* A session created in the other account keeps its owner, so a save lands on that row instead of making a second copy. */
+  const prev = Store.all().find(x => x.id === S.sid) || null;
+  const rec = { id: S.sid, owner: prev ? prev.owner || "" : "", ownerMail: prev ? prev.ownerMail || "" : (S.auth.email || ""), brand: S.brand, sel: S.sel.slice(), typeId: S.typeId, lang: S.lang, name: S.name || "", created: S.created || Date.now(), updated: Date.now(), step: S.step, answers: S.answers, pastes: S.pastes, results: S.results, feas: S.feasSaved || null, lead: S.lead || null };
   const sig = JSON.stringify(Object.assign({}, rec, { updated: 0 }));
   if (sig === lastSaved) return;
   if (Store.upsert(rec)) { lastSaved = sig; Cloud.push(rec); }
@@ -1252,7 +1290,7 @@ function cleanSession(raw) {
     if (isStr(rp[id]) && rp[id]) pastes[id] = rp[id].slice(0, LIMITS.bytes);
   }
   const step = Number.isInteger(raw.step) ? Math.min(Math.max(raw.step, 0), base.questions.length - 1) : 0, num = v => Number.isFinite(v) ? v : Date.now();
-  return { rec: { id: raw.id, brand, sel, typeId, lang: raw.lang, name: isStr(raw.name) ? raw.name.trim().slice(0, 80) : "", created: num(raw.created), updated: num(raw.updated), step, answers, pastes, results, feas: cleanFeas(raw.feas), lead: cleanLead(raw.lead) } };
+  return { rec: { id: raw.id, owner: isStr(raw.owner) ? raw.owner.slice(0, 64) : "", ownerMail: isStr(raw.ownerMail) ? raw.ownerMail.trim().slice(0, 120) : "", brand, sel, typeId, lang: raw.lang, name: isStr(raw.name) ? raw.name.trim().slice(0, 80) : "", created: num(raw.created), updated: num(raw.updated), step, answers, pastes, results, feas: cleanFeas(raw.feas), lead: cleanLead(raw.lead) } };
 }
 function backupText(list) { return JSON.stringify({ app: "awr-toolkit", backup_version: 2, exported_at: new Date().toISOString(), sessions: list }, null, 1); }
 function importBackup(text) {
@@ -1577,6 +1615,12 @@ function leadsScreen() {
     cards.length ? sfl.box : el("p", { class: "muted" }, all.length ? "Nothing in this view." : "No leads yet. Add one above or save a Feasibility check."),
     el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
 }
+/* Names the account a session was created in, when it is not the signed-in one. */
+function sharedFrom(r) {
+  const me = Auth.uid();
+  if (!r || !r.owner || !me || r.owner === me) return "";
+  return "Shared from " + (r.ownerMail || "another account");
+}
 function sessionsScreen() {
   const all = Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).sort((a, b) => b.updated - a.updated);
   const list = S.sFilter === "all" ? all : all.filter(r => r.brand === S.sFilter);
@@ -1588,6 +1632,7 @@ function sessionsScreen() {
     el("span", { class: "pill", style: "background:" + brandFor(r.brand).colors.blue + ";color:" + (brandFor(r.brand).colors.onAccent || "#fff") }, brandFor(r.brand).name + " \u00B7 " + r.sel.length + " " + t("sessItems") + " \u00B7 " + r.lang.toUpperCase()),
     el("p", { style: "margin:8px 0 2px;font-weight:700;color:var(--navy)" }, r.name || sessionTitle(r)),
     el("p", { class: "muted", style: "margin:0 0 6px" }, when(r.updated) + (r.name ? " \u00B7 " + sessionTitle(r) : "")),
+    sharedFrom(r) ? el("p", { class: "muted", style: "margin:0 0 6px" }, sharedFrom(r)) : null,
     el("input", { type: "text", maxlength: "80", value: r.name || "", placeholder: "Name (optional)", "aria-label": "Name for this saved profile", style: "margin:0 0 6px",
       onchange: e => { const nr = Object.assign({}, r, { name: e.target.value.trim().slice(0, 80), updated: Date.now() }); if (Store.upsert(nr)) { Cloud.push(nr); if (S.sid === r.id) S.name = nr.name; } render(); } }),
     r.feas ? el("div", { style: "display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)" },
