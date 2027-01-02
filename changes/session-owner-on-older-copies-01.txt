@@ -1,0 +1,63 @@
+@@@ FILE: index.html
+@@@ FIND
+      const merged = local.slice(); let pulled = 0;
+@@@ REPLACE
+      const merged = local.slice(); let pulled = 0, owned = 0;
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        else if ((rec.updated || 0) > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = rec; pulled++; }
+      }
+@@@ REPLACE
+        else if ((rec.updated || 0) > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = rec; pulled++; }
+        /* The copy on this device can be as new as the cloud copy and still have no owner (it was saved before sessions
+           carried one). Take the account from the cloud anyway: without it a save would treat another account's session
+           as our own and post a second copy of it. */
+        else if ((mine.owner || "") !== (rec.owner || "") || (mine.ownerMail || "") !== (rec.ownerMail || "")) {
+          merged[merged.findIndex(x => x.id === mine.id)] = Object.assign({}, mine, { owner: rec.owner || "", ownerMail: rec.ownerMail || "" });
+          owned++;
+        }
+      }
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+      if (pulled && !Store.write(merged)) { Cloud.set("error", "storage"); return; }
+@@@ REPLACE
+      if ((pulled || owned) && !Store.write(merged)) { Cloud.set("error", "storage"); return; }
+@@@ END
+@@@ FILE: scripts/test_shared_sessions.py
+@@@ FIND
+    check(len(d) == 1 and d[0]['name'] == 'New copy' and d[0]['owner'] == OTHER, 'one entry per session id, newest wins: %s' % d)
+    # deleting goes to the owner's row; Delete all stays on my own rows
+@@@ REPLACE
+    check(len(d) == 1 and d[0]['name'] == 'New copy' and d[0]['owner'] == OTHER, 'one entry per session id, newest wins: %s' % d)
+    # a session that was already on the device before sessions carried an owner adopts it from the cloud, even when
+    # nothing about the session is newer; otherwise a save would post a second copy under the signed-in account
+    rows['now'] = [{'user_id': OTHER, 'id': 's9', 'updated_at': '2027-01-01T09:00:00Z', 'data': rec('s9', 'Already on this device', 1767000000000)}]
+    pg.evaluate("""(local) => { Store.write(Store.all().filter(x => x.id !== 's9').concat([Object.assign({}, local, { owner: '', ownerMail: '' })])); }""", json.loads('{"id": "s9", "brand": "business", "sel": ["business_pack"], "typeId": "business_pack", "lang": "en", "name": "Already on this device", "created": 1766900000000, "updated": 1767000000000, "step": 0, "answers": {}, "pastes": {}, "results": {}, "feas": null, "lead": {"status": "new", "contact": "", "follow": "", "note": "", "archived": false, "hist": {}, "at": 1766900000000, "ref": "", "code": "", "after": {}, "fu": {}}}'))
+    pg.evaluate("async () => { await Cloud.sync(); }")
+    d = pg.evaluate("Store.all().find(x => x.id === 's9')")
+    check(d['owner'] == OTHER, 'a session already on the device should adopt its owner from the cloud: %s' % d)
+    reqs.clear()
+    pg.evaluate("""async () => { openSession(Store.all().find(x => x.id === 's9')); S.name = 'Touched'; persist(); await Cloud.flush(); }""")
+    posts = [r for r in reqs if r['method'] == 'POST']
+    patches = [r for r in reqs if r['method'] == 'PATCH']
+    check(len(posts) == 0 and len(patches) == 1 and OTHER in patches[0]['url'], 'the adopted session should save to the owner\'s row: posts=%s patches=%s' % (posts, patches))
+    # deleting goes to the owner's row; Delete all stays on my own rows
+@@@ END
+@@@ FILE: docs/HISTORY.md
+@@@ FIND
+- Checks: `scripts/check_toolkit.py` gained step 4 (the two routing functions, run under node, plus the no-filter read), and `scripts/test_shared_sessions.py` proves the behaviour in a browser with a fake database.
+@@@ REPLACE
+- Checks: `scripts/check_toolkit.py` gained step 4 (the two routing functions, run under node, plus the no-filter read), and `scripts/test_shared_sessions.py` proves the behaviour in a browser with a fake database.
+- 2027-01-02 [Instinct], follow-up the same night: the owner only arrived with a session that was new to the device. A session already saved on the phone kept no owner, so it showed no "Shared from" line and, worse, saving another account's session posted a copy under the signed-in account. Sync now takes the account from the cloud for every session the device already has, whether or not that session is newer, and saves the store when that changes anything. The browser test gained that case; it fails without the fix.
+@@@ END
+@@@ FILE: docs/common-edits.md
+@@@ FIND
+- One entry per session: `newestPerId()` keeps the newest copy when the same session id exists under both accounts. Delete all still clears only the signed-in account's rows.
+- The sessions list marks a session created in the other account ("Shared from <email>", `sharedFrom()`); the email shows once a session has been saved with this version, older rows say "another account".
+@@@ REPLACE
+- One entry per session: `newestPerId()` keeps the newest copy when the same session id exists under both accounts. Delete all still clears only the signed-in account's rows.
+- Owner on an older copy: a session saved before this version has no owner on the device, and its cloud copy is not newer either, so nothing would pull it. `Cloud.sync()` therefore adopts the owner from the cloud copy even when the session itself is not newer (`owned`), so the marker appears and a save updates the row that owns it instead of posting a copy. Do not make that adoption conditional on the session being newer: equal timestamps are the normal case.
+- The sessions list marks a session created in the other account ("Shared from <email>", `sharedFrom()`); the email shows once a session has been saved with this version, older rows say "another account".
+@@@ END
