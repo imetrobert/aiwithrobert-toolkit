@@ -1,0 +1,329 @@
+@@@ FILE: index.html
+@@@ FIND
+    confirmDeleteAll: "Delete ALL saved sessions on this device AND in your cloud account? Export a backup first if you need one. This cannot be undone.", deletedAll: "All saved sessions were deleted.",
+@@@ REPLACE
+    confirmDeleteAll: "Delete ALL of your own saved sessions on this device AND in your cloud account? Sessions created in another account stay. Export a backup first if you need one. This cannot be undone.", deletedAll: "Your saved sessions were deleted. Sessions created in another account stay.",
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+    confirmDeleteAll: "Supprimer TOUTES les séances enregistrées sur cet appareil? Exportez d'abord une sauvegarde au besoin. Cette action est irréversible.", deletedAll: "Toutes les séances enregistrées ont été supprimées.",
+@@@ REPLACE
+    confirmDeleteAll: "Supprimer TOUTES vos séances enregistrées sur cet appareil et dans votre compte infonuagique? Les séances créées dans un autre compte restent. Exportez d'abord une sauvegarde au besoin. Cette action est irréversible.", deletedAll: "Vos séances enregistrées ont été supprimées. Les séances créées dans un autre compte restent.",
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+  clear() { try { localStorage.removeItem(AUTH.storageKey); } catch (e) {} },
+  async api(path, body, token) {
+@@@ REPLACE
+  clear() { try { localStorage.removeItem(AUTH.storageKey); } catch (e) {} },
+  /* The signed-in account's id, read from the token itself (no extra request). Empty when signed out. */
+  uid() { const a = Auth.load(); if (!a || !a.access) return ""; try { return JSON.parse(atob(a.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""; } catch (e) { return ""; } },
+  async api(path, body, token) {
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+/* ---- Cloud copy of saved sessions (table public.toolkit_sessions, see migration/toolkit_sessions.sql) ---- */
+const Cloud = {
+@@@ REPLACE
+/* ---- Cloud copy of saved sessions (table public.toolkit_sessions, see migration/toolkit_sessions.sql) ---- */
+/* test:cloud-plan start */
+/* Two accounts share one pipeline (2027-01-02): whoever holds the toolkit app_admin role reads every session in the
+   project, and may edit another account's session in place. A session carries its owner, so a save is routed to the row
+   that owns it: our own rows go through the upsert (user_id = the signed-in account), another account's row is updated
+   where it lives, never copied under our own id. */
+function cloudWritePlan(rows, myUid) {
+  const mine = [], other = [];
+  for (const x of rows || []) { if (x && x.owner && myUid && x.owner !== myUid) other.push(x); else if (x) mine.push(x); }
+  return { mine, other };
+}
+/* The newest copy of each session in a batch, by session id. Two accounts can hold the same session id, and the same
+   person's session saved under both accounts is exactly that: one entry, the newest. */
+function newestPerId(recs) {
+  const best = {};
+  for (const r of recs || []) { if (!r || !r.id) continue; if (!best[r.id] || (r.updated || 0) > (best[r.id].updated || 0)) best[r.id] = r; }
+  return best;
+}
+/* test:cloud-plan end */
+const Cloud = {
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+    let uid = ""; try { uid = JSON.parse(atob(a.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""; } catch (e) {}
+@@@ REPLACE
+    const uid = Auth.uid();
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+    const rows = Object.values(Cloud.queue); Cloud.queue = {}; if (!rows.length) return;
+    try {
+@@@ REPLACE
+    const rows = Object.values(Cloud.queue); Cloud.queue = {}; if (!rows.length) return;
+    const k = await Cloud.tok();
+    if (!k) { rows.forEach(x => { Cloud.queue[x.id] = x; }); return; }
+    const plan = cloudWritePlan(rows, k.uid);
+    try {
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+      const r = await Cloud.req("POST", "?on_conflict=user_id,id", rows.map(x => ({ id: x.id, data: x, updated_at: new Date(x.updated || Date.now()).toISOString() })), "resolution=merge-duplicates,return=minimal");
+      if (r.ok) Cloud.set("ok"); else { Cloud.fail(r); rows.forEach(x => { Cloud.queue[x.id] = x; }); }
+@@@ REPLACE
+      let bad = null;
+      if (plan.mine.length) {
+        const r = await Cloud.req("POST", "?on_conflict=user_id,id", plan.mine.map(x => ({ id: x.id, data: x, updated_at: new Date(x.updated || Date.now()).toISOString() })), "resolution=merge-duplicates,return=minimal");
+        if (!r.ok) bad = r;
+      }
+      for (const x of plan.other) {
+        const r = await Cloud.req("PATCH", "?user_id=eq." + encodeURIComponent(x.owner) + "&id=eq." + encodeURIComponent(x.id), { data: x, updated_at: new Date(x.updated || Date.now()).toISOString() }, "return=minimal");
+        if (!r.ok) bad = r;
+      }
+      if (!bad) Cloud.set("ok"); else { Cloud.fail(bad); rows.forEach(x => { Cloud.queue[x.id] = x; }); }
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+  async remove(id) { if (S.auth.status !== "in") return; delete Cloud.queue[id]; try { const r = await Cloud.req("DELETE", "?user_id=eq.{uid}&id=eq." + encodeURIComponent(id)); if (!r.ok) Cloud.fail(r); } catch (e) { Cloud.set("offline"); } },
+@@@ REPLACE
+  async remove(id, owner) { if (S.auth.status !== "in") return; delete Cloud.queue[id]; try { const r = await Cloud.req("DELETE", "?user_id=eq." + (owner ? encodeURIComponent(owner) : "{uid}") + "&id=eq." + encodeURIComponent(id)); if (!r.ok) Cloud.fail(r); } catch (e) { Cloud.set("offline"); } },
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+      const r = await Cloud.req("GET", "?select=id,data,updated_at&user_id=eq.{uid}&order=updated_at.desc&limit=" + LIMITS.sessions);
+@@@ REPLACE
+      /* No user_id filter: the table's policy returns the account's own rows, and every row in the project for an
+         app_admin. That is the shared view: both accounts work on one pipeline. */
+      const r = await Cloud.req("GET", "?select=id,user_id,data,updated_at&order=updated_at.desc&limit=" + LIMITS.sessions);
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+      const local = Store.all(), byId = {}; local.forEach(x => { byId[x.id] = x; });
+      const cloud = {}, merged = local.slice(); let pulled = 0;
+@@@ REPLACE
+      const got = [];
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        const c = cleanSession(row && row.data); if (c.error) continue;
+        cloud[c.rec.id] = c.rec;
+        const mine = byId[c.rec.id];
+        if (!mine) { merged.push(c.rec); pulled++; if (c.rec.lead && !c.rec.lead.archived) { const u = unseenLeads(); u.push(c.rec.id); unseenLeadsSet(u); } }
+        else if (c.rec.updated > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = c.rec; pulled++; }
+@@@ REPLACE
+        const c = cleanSession(Object.assign({}, row && row.data, { owner: (row && row.user_id) || "", ownerMail: row && row.data && row.data.ownerMail })); if (c.error) continue;
+        got.push(c.rec);
+      }
+      const cloud = newestPerId(got), local = Store.all(), byId = {}; local.forEach(x => { byId[x.id] = x; });
+      const merged = local.slice(); let pulled = 0;
+      for (const id in cloud) {
+        const rec = cloud[id], mine = byId[id];
+        if (!mine) { merged.push(rec); pulled++; if (rec.lead && !rec.lead.archived) { const u = unseenLeads(); u.push(rec.id); unseenLeadsSet(u); } }
+        else if ((rec.updated || 0) > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = rec; pulled++; }
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+  remove(id) { Store.write(Store.all().filter(x => x.id !== id)); Cloud.remove(id); },
+@@@ REPLACE
+  remove(id) { const r = Store.all().find(x => x.id === id); Store.write(Store.all().filter(x => x.id !== id)); Cloud.remove(id, r && r.owner); },
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+  const rec = { id: S.sid, brand: S.brand, sel: S.sel.slice(), typeId: S.typeId, lang: S.lang, name: S.name || "", created: S.created || Date.now(), updated: Date.now(), step: S.step, answers: S.answers, pastes: S.pastes, results: S.results, feas: S.feasSaved || null, lead: S.lead || null };
+@@@ REPLACE
+  /* A session created in the other account keeps its owner, so a save lands on that row instead of making a second copy. */
+  const prev = Store.all().find(x => x.id === S.sid) || null;
+  const rec = { id: S.sid, owner: prev ? prev.owner || "" : "", ownerMail: prev ? prev.ownerMail || "" : (S.auth.email || ""), brand: S.brand, sel: S.sel.slice(), typeId: S.typeId, lang: S.lang, name: S.name || "", created: S.created || Date.now(), updated: Date.now(), step: S.step, answers: S.answers, pastes: S.pastes, results: S.results, feas: S.feasSaved || null, lead: S.lead || null };
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+  return { rec: { id: raw.id, brand, sel, typeId, lang: raw.lang, name: isStr(raw.name) ? raw.name.trim().slice(0, 80) : "", created: num(raw.created), updated: num(raw.updated), step, answers, pastes, results, feas: cleanFeas(raw.feas), lead: cleanLead(raw.lead) } };
+@@@ REPLACE
+  return { rec: { id: raw.id, owner: isStr(raw.owner) ? raw.owner.slice(0, 64) : "", ownerMail: isStr(raw.ownerMail) ? raw.ownerMail.trim().slice(0, 120) : "", brand, sel, typeId, lang: raw.lang, name: isStr(raw.name) ? raw.name.trim().slice(0, 80) : "", created: num(raw.created), updated: num(raw.updated), step, answers, pastes, results, feas: cleanFeas(raw.feas), lead: cleanLead(raw.lead) } };
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+}
+function sessionsScreen() {
+@@@ REPLACE
+}
+/* Names the account a session was created in, when it is not the signed-in one. */
+function sharedFrom(r) {
+  const me = Auth.uid();
+  if (!r || !r.owner || !me || r.owner === me) return "";
+  return "Shared from " + (r.ownerMail || "another account");
+}
+function sessionsScreen() {
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+    el("p", { class: "muted", style: "margin:0 0 6px" }, when(r.updated) + (r.name ? " \u00B7 " + sessionTitle(r) : "")),
+    el("input", { type: "text", maxlength: "80", value: r.name || "", placeholder: "Name (optional)", "aria-label": "Name for this saved profile", style: "margin:0 0 6px",
+@@@ REPLACE
+    el("p", { class: "muted", style: "margin:0 0 6px" }, when(r.updated) + (r.name ? " \u00B7 " + sessionTitle(r) : "")),
+    sharedFrom(r) ? el("p", { class: "muted", style: "margin:0 0 6px" }, sharedFrom(r)) : null,
+    el("input", { type: "text", maxlength: "80", value: r.name || "", placeholder: "Name (optional)", "aria-label": "Name for this saved profile", style: "margin:0 0 6px",
+@@@ END
+@@@ FILE: scripts/check_toolkit.py
+@@@ FIND
+if bad:
+@@@ REPLACE
+# 4. the shared pipeline: two accounts, one list of sessions (2027-01-02)
+# The read must not filter by account (the table's policy decides what the account may see), and a save must be routed
+# to the row that owns the session. The two small functions that decide it are marked in index.html so they can be
+# tested here without a browser.
+_m = re.search(r"/\* test:cloud-plan start \*/(.*?)/\* test:cloud-plan end \*/", body, re.S)
+if not _m:
+    bad.append("index.html: the cloud-plan functions marked test:cloud-plan are missing")
+else:
+    _t = """
+const eq = (got, want, m) => { if (JSON.stringify(got) !== JSON.stringify(want)) { console.error('FAIL ' + m + ': ' + JSON.stringify(got)); process.exit(1); } };
+const me = 'me-uid', other = 'other-uid';
+const p = cloudWritePlan([{ id: 'a', owner: me }, { id: 'b', owner: other }, { id: 'c' }], me);
+eq(p.mine.map(x => x.id), ['a', 'c'], 'my own and unowned sessions go through the upsert');
+eq(p.other.map(x => x.id), ['b'], "another account's session is updated where it lives");
+eq(cloudWritePlan([{ id: 'b', owner: other }], '').mine.length, 1, "with no account id nothing is treated as another account's");
+eq(newestPerId([{ id: 'x', updated: 2 }, { id: 'x', updated: 5 }, { id: 'y', updated: 1 }]).x.updated, 5, 'the newest copy of a session wins');
+eq(Object.keys(newestPerId([{ id: 'x', updated: 2 }, { id: 'x', updated: 5 }, { id: 'y', updated: 1 }])).length, 2, 'one entry per session id');
+"""
+    with tempfile.NamedTemporaryFile("w", suffix=".mjs", delete=False, encoding="utf-8") as f:
+        f.write(_m.group(1) + _t)
+    r = subprocess.run(["node", f.name], capture_output=True, text=True)
+    if r.returncode:
+        bad.append("the shared-pipeline functions are wrong: " + (r.stderr.strip() or r.stdout.strip())[:600])
+    if re.search(r"toolkit_sessions\?select=[^\"']*user_id=eq\.", body):
+        bad.append("index.html: the sessions read still filters by user_id, so an admin never sees the other account's sessions")
+    if "Cloud.remove(id, r && r.owner)" not in body:
+        bad.append("index.html: Store.remove must delete the row that owns the session, not always the signed-in account's")
+
+if bad:
+@@@ END
+@@@ FILE: scripts/check_toolkit.py
+@@@ FIND
+print("OK: script syntax valid, migrations have grants" + ("" if notes else ", prices and booking link match the website"))
+@@@ REPLACE
+print("OK: script syntax valid, migrations have grants, shared sessions routed to their owner" + ("" if notes else ", prices and booking link match the website"))
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+
+## 2027-01-02 [Instinct]: two accounts, one pipeline
+- The toolkit and the Instinct account both hold `toolkit` app_admin, but the app only ever asked the database for its own rows, so Robert saw his sessions and Instinct saw its own: two private lists over one table. The read no longer filters by `user_id`; the table's policy decides what each account may see, which is everything in the project for an app_admin.
+- Writes now follow the session, not the person signed in. Each session carries `owner` and `ownerMail`; `cloudWritePlan` sends your own rows through the upsert and another account's row as a PATCH to `?user_id=eq.<owner>&id=eq.<id>`. Editing an Instinct-created session used to be impossible (update policy is ownership-only) and, with a wider policy alone, would have created a second copy under your id; this is the half that makes it one record.
+- `newestPerId` keeps one entry per session id when the same session is saved under both accounts; the sessions list marks a session created in the other account ("Shared from <email>"). Delete all still clears only your own rows, and its wording now says so in EN and FR.
+- The database half ships as a Supabase prompt (app_admin may update and delete any `toolkit_sessions` row). It reverses, for this one table, the "writes stay ownership-only" rule of the shared-project access model; members are unaffected.
+- Checks: `scripts/check_toolkit.py` gained step 4 (the two routing functions, run under node, plus the no-filter read), and `scripts/test_shared_sessions.py` proves the behaviour in a browser with a fake database.
+@@@ END
+@@@ APPEND: docs/common-edits.md
+
+## Two accounts, one pipeline (shared sessions, 2027-01-02)
+The toolkit account and the Instinct account (instinct@imetrobert.com) both hold the `toolkit` app_admin role, so they work on one list of sessions instead of two private ones.
+- Read: `Cloud.sync()` asks for every session the database lets the account read (`?select=id,user_id,data,updated_at&order=updated_at.desc&limit=200`, no `user_id` filter). The table's policy returns only your own rows for a member, and every row in the project for an app_admin. Never put the filter back: it is what hid the other account's leads.
+- Write: each session carries `owner` (the account that created it) and `ownerMail`. `cloudWritePlan(rows, myUid)` splits a save: your own rows go through the upsert with `user_id` = you, another account's row is updated in place (`PATCH ?user_id=eq.<owner>&id=eq.<id>`). `persist()` carries the owner forward, so editing an Instinct-created session never makes a second copy under your account. Deleting uses the same rule (`Store.remove` passes the owner).
+- One entry per session: `newestPerId()` keeps the newest copy when the same session id exists under both accounts. Delete all still clears only the signed-in account's rows.
+- The sessions list marks a session created in the other account ("Shared from <email>", `sharedFrom()`); the email shows once a session has been saved with this version, older rows say "another account".
+- The other half of this is one database policy, not code: app_admin may update and delete any `toolkit_sessions` row (prompt sent with this change). Without it, a save on the other account's session fails with HTTP 403 and the cloud line says so.
+- Tests: `python3 scripts/check_toolkit.py` checks the two routing functions and that the read has no `user_id` filter; `python3 scripts/test_shared_sessions.py` (by hand, needs `pip install playwright`) proves the shared read, the marker, the PATCH routing, the upsert for your own rows, one entry per id, and that Delete all stays on your own rows.
+@@@ END
+@@@ NEW FILE: scripts/test_shared_sessions.py
+#!/usr/bin/env python3
+"""Checks the shared toolkit pipeline: two accounts, one list of sessions (run by hand; needs: pip install playwright).
+Run: python3 scripts/test_shared_sessions.py
+Proves: an account with the toolkit app_admin role loads every session the database lets it read, not only its own; a
+session created in the other account is marked with the account it came from; saving that session updates the row where
+it lives instead of making a second copy under the signed-in account; the same session saved under both accounts shows
+once, newest first; deleting one session and Delete all reach the right rows.
+WHEN THIS GOES RED: give Claude the FAIL lines and docs/common-edits.md "Two accounts, one pipeline". Uses fake names and
+a fake database only; nothing is written to Supabase."""
+import base64, json, os, sys
+from playwright.sync_api import sync_playwright
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+ME = '11111111-1111-4111-8111-111111111111'
+OTHER = '22222222-2222-4222-8222-222222222222'
+fails = []
+def check(c, m):
+    if not c: fails.append(m)
+def jwt(uid):
+    b = base64.urlsafe_b64encode(json.dumps({'sub': uid}).encode()).decode().rstrip('=')
+    return 'eyJhbGciOiJIUzI1NiJ9.' + b + '.sig'
+def rec(id, name, updated):
+    return {'id': id, 'brand': 'business', 'sel': ['business_pack'], 'typeId': 'business_pack', 'lang': 'en', 'name': name,
+            'created': 1766900000000, 'updated': updated, 'step': 0, 'answers': {}, 'pastes': {}, 'results': {}, 'feas': None,
+            'lead': {'status': 'new', 'contact': '', 'follow': '', 'note': '', 'archived': False, 'hist': {}, 'at': 1766900000000, 'ref': '', 'code': '', 'after': {}, 'fu': {}}}
+rows = {'now': [
+    {'user_id': ME, 'id': 's1', 'updated_at': '2027-01-01T12:00:00Z', 'data': rec('s1', 'My own session', 1767000000000)},
+    {'user_id': OTHER, 'id': 's2', 'updated_at': '2027-01-01T12:00:00Z', 'data': dict(rec('s2', 'Created in the other account', 1767000000000), ownerMail='other@example.com')},
+]}
+reqs = []
+def handler(route):
+    r = route.request
+    reqs.append({'method': r.method, 'url': r.url, 'body': r.post_data or ''})
+    if r.method == 'GET':
+        route.fulfill(status=200, content_type='application/json', body=json.dumps(rows['now']))
+    else:
+        route.fulfill(status=204, body='')
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 390, 'height': 1000}); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('file:') else r.abort())
+    pg.route('**/rest/v1/toolkit_sessions*', handler)
+    pg.goto('file://' + os.path.join(ROOT, 'index.html'))
+    pg.wait_for_function("typeof Cloud === 'object' && typeof cloudWritePlan === 'function'")
+    # signed in as ME, with a token that carries the id (no network needed for the token itself)
+    pg.evaluate("""([tok, uid]) => {
+      localStorage.setItem('awr_toolkit_auth', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600000, email: 'me@example.com', verified: Date.now() }));
+      localStorage.removeItem('awr_toolkit_sessions');
+      S.auth = { status: 'in', msg: '', email: 'me@example.com', busy: false }; S.screen = 'sessions'; S.sFilter = 'all'; render();
+    }""", [jwt(ME), ME])
+    check(pg.evaluate("Auth.uid()") == ME, 'Auth.uid() should read the id from the token')
+    pg.evaluate("async () => { await Cloud.sync(); }")
+    got = pg.evaluate("Store.all().map(x => ({ id: x.id, owner: x.owner, ownerMail: x.ownerMail }))")
+    check(sorted(x['id'] for x in got) == ['s1', 's2'], 'sync should load every session the account may read, not only its own: %s' % got)
+    check(any(x['id'] == 's2' and x['owner'] == OTHER for x in got), 'a session from the other account should keep its owner: %s' % got)
+    check(all(x['method'] != 'GET' or 'user_id=eq.' not in x['url'] for x in reqs), 'the read must not filter by user_id: %s' % reqs[0]['url'] if reqs else 'no request')
+    # the list marks where a session came from, and only when it is not mine
+    txt = pg.inner_text('body')
+    check('Created in the other account' in txt and 'My own session' in txt, 'both sessions should be listed')
+    check(txt.count('Shared from other@example.com') == 1, 'the other account\'s session should be marked once: ' + txt)
+    # saving the other account's session updates that row, never a copy under me
+    reqs.clear()
+    pg.evaluate("""async () => {
+      openSession(Store.all().find(x => x.id === 's2'));
+      S.name = 'Edited by the other account'; persist(); await Cloud.flush();
+    }""")
+    posts = [r for r in reqs if r['method'] == 'POST']
+    patches = [r for r in reqs if r['method'] == 'PATCH']
+    check(len(posts) == 0, 'saving another account\'s session must not POST a second copy: %s' % posts)
+    check(len(patches) == 1 and 'user_id=eq.' + OTHER in patches[0]['url'] and 'id=eq.s2' in patches[0]['url'], 'the save should PATCH the owner\'s row: %s' % patches)
+    check('Edited by the other account' in (patches[0]['body'] if patches else ''), 'the edit should carry the new name')
+    check(pg.evaluate("Store.all().find(x => x.id === 's2').owner") == OTHER, 'the saved session should keep its owner')
+    # my own session goes through the upsert
+    reqs.clear()
+    pg.evaluate("""async () => {
+      openSession(Store.all().find(x => x.id === 's1'));
+      S.name = 'Edited by me'; persist(); await Cloud.flush();
+    }""")
+    posts = [r for r in reqs if r['method'] == 'POST']
+    check(len(posts) == 1 and 'on_conflict=user_id,id' in posts[0]['url'] and '"s1"' in posts[0]['body'], 'my own save should upsert my row: %s' % posts)
+    check(not [r for r in reqs if r['method'] == 'PATCH'], 'my own save must not PATCH another account\'s row: %s' % reqs)
+    # the same session saved under both accounts shows once, newest first
+    rows['now'] = [
+        {'user_id': ME, 'id': 's3', 'updated_at': '2027-01-01T10:00:00Z', 'data': rec('s3', 'Old copy', 1767000000000)},
+        {'user_id': OTHER, 'id': 's3', 'updated_at': '2027-01-01T11:00:00Z', 'data': rec('s3', 'New copy', 1767000009000)},
+    ]
+    pg.evaluate("async () => { await Cloud.sync(); }")
+    d = pg.evaluate("Store.all().filter(x => x.id === 's3').map(x => ({ name: x.name, owner: x.owner }))")
+    check(len(d) == 1 and d[0]['name'] == 'New copy' and d[0]['owner'] == OTHER, 'one entry per session id, newest wins: %s' % d)
+    # deleting goes to the owner's row; Delete all stays on my own rows
+    reqs.clear()
+    pg.evaluate("async () => { Store.remove('s2'); await new Promise(r => setTimeout(r, 50)); }")
+    dels = [r for r in reqs if r['method'] == 'DELETE']
+    check(len(dels) == 1 and 'user_id=eq.' + OTHER in dels[0]['url'], 'deleting the other account\'s session should target its row: %s' % dels)
+    reqs.clear()
+    pg.evaluate("async () => { Store.clear(); await new Promise(r => setTimeout(r, 50)); }")
+    dels = [r for r in reqs if r['method'] == 'DELETE']
+    check(len(dels) == 1 and 'user_id=eq.' + ME in dels[0]['url'] and '&id=eq.' not in dels[0]['url'], 'Delete all should clear only my own rows: %s' % dels)
+    check(not errs, 'page errors: %s' % errs[:2])
+    pg.evaluate("() => { S.auth = { status: 'in', msg: '', email: 'me@example.com', busy: false }; S.screen = 'sessions'; render(); }")
+    pg.screenshot(path='/tmp/shared-sessions.png', full_page=True)
+    br.close()
+if fails:
+    print('FAIL\n - ' + '\n - '.join(fails)); sys.exit(1)
+print('OK: two accounts share one list of sessions; edits land on the owner\'s row, and Delete all stays on your own')
+@@@ END
