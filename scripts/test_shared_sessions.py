@@ -86,6 +86,18 @@ with sync_playwright() as pw:
     pg.evaluate("async () => { await Cloud.sync(); }")
     d = pg.evaluate("Store.all().filter(x => x.id === 's3').map(x => ({ name: x.name, owner: x.owner }))")
     check(len(d) == 1 and d[0]['name'] == 'New copy' and d[0]['owner'] == OTHER, 'one entry per session id, newest wins: %s' % d)
+    # a session that was already on the device before sessions carried an owner adopts it from the cloud, even when
+    # nothing about the session is newer; otherwise a save would post a second copy under the signed-in account
+    rows['now'] = [{'user_id': OTHER, 'id': 's9', 'updated_at': '2027-01-01T09:00:00Z', 'data': rec('s9', 'Already on this device', 1767000000000)}]
+    pg.evaluate("""(local) => { Store.write(Store.all().filter(x => x.id !== 's9').concat([Object.assign({}, local, { owner: '', ownerMail: '' })])); }""", json.loads('{"id": "s9", "brand": "business", "sel": ["business_pack"], "typeId": "business_pack", "lang": "en", "name": "Already on this device", "created": 1766900000000, "updated": 1767000000000, "step": 0, "answers": {}, "pastes": {}, "results": {}, "feas": null, "lead": {"status": "new", "contact": "", "follow": "", "note": "", "archived": false, "hist": {}, "at": 1766900000000, "ref": "", "code": "", "after": {}, "fu": {}}}'))
+    pg.evaluate("async () => { await Cloud.sync(); }")
+    d = pg.evaluate("Store.all().find(x => x.id === 's9')")
+    check(d['owner'] == OTHER, 'a session already on the device should adopt its owner from the cloud: %s' % d)
+    reqs.clear()
+    pg.evaluate("""async () => { openSession(Store.all().find(x => x.id === 's9')); S.name = 'Touched'; persist(); await Cloud.flush(); }""")
+    posts = [r for r in reqs if r['method'] == 'POST']
+    patches = [r for r in reqs if r['method'] == 'PATCH']
+    check(len(posts) == 0 and len(patches) == 1 and OTHER in patches[0]['url'], 'the adopted session should save to the owner\'s row: posts=%s patches=%s' % (posts, patches))
     # deleting goes to the owner's row; Delete all stays on my own rows
     reqs.clear()
     pg.evaluate("async () => { Store.remove('s2'); await new Promise(r => setTimeout(r, 50)); }")
