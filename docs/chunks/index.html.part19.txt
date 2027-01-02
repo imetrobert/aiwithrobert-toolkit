@@ -1,220 +1,163 @@
-[index.html lines 3604-3822; generated piece: copy FIND text from here; the change file names index.html]
-function ptNext() {
-  PT.qi++; const id = PT.queue[PT.qi], it = id && FD.items.find(x => x.id === id);
-  if (!it) { PT.queue = []; PT.qi = -1; PT.curId = null; FD.msg = "That was the last ticked prospect."; S.screen = "finder"; render(); window.scrollTo(0, 0); return; }
-  Object.assign(PT, { stage: "form", prompt: "", reply: "", out: null, err: "", msg: "", pdf: {}, leadId: null, curId: id, o: { brand: it.brand || "business", company: it.name, url: it.url, industry: it.type, text: "", first: it.first, email: it.email, lang: it.brand === "seniors" && it.mlang ? (it.mlang === "english" ? "en" : it.mlang === "french" ? "fr" : "both") : "both", logo: "", logoUrl: it.logo || "" } });
-  S.screen = "pitch"; render(); window.scrollTo(0, 0); ptTryLogo();
-}
-function fdScreen() {
-  fdLoad();
-  const f = FD.f, say = m => { FD.msg = m; render(); }, go = st => { FD.stage = st; FD.err = ""; FD.msg = ""; render(); window.scrollTo(0, 0); }, sen = f.brand === "seniors";
+[index.html lines 3487-3648; generated piece: copy FIND text from here; the change file names index.html]
+function ptScreen() {
+  const o = PT.o, say = m => { PT.msg = m; render(); }, go = st => { PT.stage = st; PT.err = ""; PT.msg = ""; render(); window.scrollTo(0, 0); };
   const lab = (label, ...kids) => el("label", { class: "muted", style: "display:block;margin:10px 0 2px" }, label, ...kids);
-  const banner = FD.msg ? el("div", { class: "note", role: "status" }, FD.msg) : null, errBox = FD.err ? el("div", { class: "note warn", role: "alert" }, FD.err) : null;
-  const head = [el("h1", null, "Prospect finder"), el("p", { class: "muted" }, "Find who to pitch: say where and what kind, copy the prompt into a free AI chat that can search the web, paste the list back, tick the ones you want, then send them to the Pitch builder one by one. Nothing is sent from here.")];
-  if (FD.stage === "form") {
+  const inp = (label, key, attrs) => lab(label, el("input", Object.assign({ type: "text", value: o[key] || "", style: "display:block;width:100%;margin-top:2px", onchange: e => { o[key] = e.target.value; } }, attrs || {})));
+  const banner = PT.msg ? el("div", { class: "note", role: "status" }, PT.msg) : null, errBox = PT.err ? el("div", { class: "note warn", role: "alert" }, PT.err) : null;
+  const sen = o.brand === "seniors";
+  const head = [el("h1", null, "Pitch builder"), el("p", { class: "muted" }, "Find clients: paste what a local business or an organization serving seniors says about itself, get a one-page pitch in English and French with the right branding, a plain-text email and a LinkedIn message. Free AI chat does the writing; nothing is sent from here.")];
+  if (PT.queue.length) head.push(el("div", { class: "note", role: "status" }, "From your prospect list: " + (PT.qi + 1) + " of " + PT.queue.length + ". ", el("button", { class: "btn sm", onclick: () => { S.screen = "finder"; render(); window.scrollTo(0, 0); } }, "Back to the list")));
+  if (PT.stage === "form") {
+    const logoBox = el("div", null, o.logo ? el("img", { src: o.logo, alt: "Their logo", style: "display:block;max-height:60px;max-width:200px;margin:6px 0;background:#fff;border:1px solid #d9dee5;border-radius:6px;padding:4px" }) : null,
+      lab("Their logo (optional, a picture saved from their website; used only in this one pitch)", el("input", { type: "file", accept: "image/*", style: "display:block;margin-top:4px", onchange: e => { const f = e.target.files && e.target.files[0]; ptLogoFile(f, (u, m) => { o.logo = u; PT.err = m; render(); }); } })),
+      o.logo ? el("button", { class: "btn sm", onclick: () => { o.logo = ""; render(); } }, "Remove logo") : null,
+      !o.logo && o.logoUrl ? el("p", { class: "muted", style: "margin:6px 0 0;font-size:13px" }, "The finder found a logo link. If it did not load by itself: ", el("a", { href: o.logoUrl, target: "_blank", rel: "noopener" }, "open their logo"), ", press and hold the picture, choose Save to Photos, then pick it above. Check it is really theirs.") : null);
     return shell(...head, banner, errBox, el("div", { class: "card" },
-      el("h2", { style: "margin-top:0" }, "1. What are you looking for?"),
-      el("p", { class: "muted", style: "margin:0 0 6px" }, "For: " + brandFor(f.brand).name + " (change it with the choice at the top of the home screen)."),
-      lab("Area (city, borough or neighbourhood)", el("input", { type: "text", value: f.area, maxlength: "100", placeholder: "For example: Côte Saint-Luc, Hampstead, Montréal-Ouest", style: "display:block;width:100%;margin-top:2px", onchange: e => { f.area = e.target.value; } })),
-      lab("Kinds to look for (optional, in your own words)", el("input", { type: "text", value: f.types, maxlength: "200", placeholder: sen ? "For example: public libraries, retirement residences" : "For example: dental clinics, notaries, accountants", style: "display:block;width:100%;margin-top:2px", onchange: e => { f.types = e.target.value; } })),
-      lab("Anything else (optional)", el("textarea", { rows: "2", maxlength: "300", placeholder: "For example: bilingual, independent, 2 to 10 staff", style: "display:block;width:100%;margin-top:2px", onchange: e => { f.notes = e.target.value; } }, f.notes)),
-      lab("How many", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { f.count = e.target.value; } }, ["5", "10", "15"].map(v => el("option", Object.assign({ value: v }, f.count === v ? { selected: "" } : {}), "Up to " + v)))),
-      sen ? el("div", null,
-        lab("Language of their members", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { f.mlang = e.target.value; } }, [["any", "No preference"], ["en", "Mainly English"], ["fr", "Mainly French"], ["both", "Bilingual"]].map(([v, n]) => el("option", Object.assign({ value: v }, f.mlang === v ? { selected: "" } : {}), n)))),
-        lab("Do they already run tech sessions?", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { f.warm = e.target.value; } }, [["any", "No preference"], ["yes", "Yes: they host talks or computer classes (easier to book)"], ["no", "No: new topic for them"]].map(([v, n]) => el("option", Object.assign({ value: v }, f.warm === v ? { selected: "" } : {}), n)))),
-        el("label", { style: "display:flex;gap:10px;align-items:center;margin:12px 0 2px" }, (() => { const c = el("input", { type: "checkbox", style: "width:22px;height:22px", onchange: e => { f.room = e.target.checked; } }); c.checked = !!f.room; return c; })(), el("span", null, "Prefer ones with a room for an in-person group session"))) : null,
-      el("button", { class: "btn primary", style: "margin-top:14px", onclick: () => { if (!f.area.trim() && !f.types.trim()) { FD.err = "Add an area or a kind of " + (sen ? "organization" : "business") + "."; render(); return; } FD.prompt = fdPrompt(f); go("paste"); } }, "Make the chatbot prompt"),
-      FD.items.some(x => (x.brand || "business") === f.brand) ? el("button", { class: "btn", style: "margin-top:8px", onclick: () => go("list") }, "Back to my list (" + FD.items.filter(x => (x.brand || "business") === f.brand).length + ")") : null));
+      el("h2", { style: "margin-top:0" }, "1. The prospect"),
+      el("div", { class: "seg", role: "group", "aria-label": "Who is this pitch for", style: "margin-bottom:6px" }, [["business", "Business (AI with Robert for Business)"], ["seniors", "Seniors organization (workshops)"]].map(([k, n]) => el("button", { "aria-pressed": String(o.brand === k), onclick: () => { if (o.brand !== k) { o.brand = k; o.industry = ""; PT.err = ""; render(); } } }, n))),
+      inp(sen ? "Organization name" : "Business name", "company", { maxlength: "80", placeholder: sen ? "For example: Biblioth\u00E8que Exemple" : "For example: Clinique dentaire Exemple" }), inp("Website address (optional)", "url", { maxlength: "200", type: "url", inputmode: "url", placeholder: "https://" }),
+      lab(sen ? "Type of organization" : "Type of business", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { o.industry = e.target.value; } }, (sen ? PT_INDUSTRY_S : PT_INDUSTRY).map(([v, n]) => el("option", Object.assign({ value: v }, o.industry === v ? { selected: "" } : {}), n)))),
+      inp((sen ? "Contact first name (optional, for example the programs coordinator)" : "Contact first name (optional)"), "first", { maxlength: "40" }), inp("Contact email (optional, only if it is published for business)", "email", { maxlength: "120", type: "email", inputmode: "email" }),
+      lab("Your notes (optional): anything the website will not show, such as size, who you spoke to, or a site the chatbot cannot read. Only needed if you leave the website address empty", el("textarea", { rows: "3", maxlength: "3000", placeholder: "For example: two lawyers and an assistant; met the owner at a networking event", style: "display:block;width:100%;margin-top:2px", oninput: e => { o.text = e.target.value; } }, o.text)),
+      lab("Language of the pitch", el("select", { id: "pt-lang", style: "display:block;width:100%;margin-top:2px", onchange: e => { o.lang = e.target.value; } }, [["both", "English and French"], ["en", "English only"], ["fr", "French only"]].map(([v, n]) => el("option", Object.assign({ value: v }, o.lang === v ? { selected: "" } : {}), n)))),
+      logoBox,
+      el("button", { class: "btn primary", style: "margin-top:14px", onclick: () => {
+        if (!o.company.trim()) { PT.err = "Add the business name."; render(); return; }
+        if (o.text.trim().length < 60 && !/^https?:\/\/\S+\.\S+/i.test(o.url.trim())) { PT.err = "Add their website address so the chatbot can read it, or paste some text about them in the notes."; render(); return; }
+        const ls = document.getElementById("pt-lang"); if (ls && ["both", "en", "fr"].includes(ls.value)) o.lang = ls.value;
+        PT.prompt = ptPrompt(o); go("paste"); } }, "Make the chatbot prompt")));
   }
-  if (FD.stage === "paste") {
+  if (PT.stage === "paste") {
     return shell(...head, banner, errBox, el("div", { class: "card" },
-      el("h2", { style: "margin-top:0" }, "2. Ask a free AI chat that can search the web"),
-      el("p", null, "Copy the prompt into Gemini, ChatGPT or Claude with web search on. Then copy the whole reply and paste it below."),
-      el("textarea", { rows: "5", readonly: "", "aria-label": "Prompt", style: "display:block;width:100%;font-size:13px" }, FD.prompt),
-      el("button", { class: "btn sm primary", onclick: async () => say((await copyText(FD.prompt)) ? "Prompt copied. Paste it into your AI chat." : "Could not copy. Press and hold the text to copy it.") }, "Copy the prompt"),
-      lab("The AI's reply", el("textarea", { rows: "7", placeholder: "Paste the whole reply here", style: "display:block;width:100%;margin-top:2px", oninput: e => { FD.reply = e.target.value; } }, FD.reply)),
+      el("h2", { style: "margin-top:0" }, "2. Ask a free AI chat"),
+      el("p", { class: "muted", style: "margin:0 0 6px" }, "Pitch language: " + ptLangs(o).map(x => PT_TXT[x].lang).join(" and ") + ". (Change it under Back to the details.)"),
+      el("p", null, "Copy the prompt, paste it into a free chat (Gemini, ChatGPT or Claude), then copy the whole reply and paste it below."),
+      el("textarea", { rows: "5", readonly: "", "aria-label": "Prompt", style: "display:block;width:100%;font-size:13px" }, PT.prompt),
+      el("button", { class: "btn sm primary", onclick: async () => say((await copyText(PT.prompt)) ? "Prompt copied. Paste it into your AI chat." : "Could not copy. Press and hold the text to copy it.") }, "Copy the prompt"),
+      lab("The AI's reply", el("textarea", { rows: "7", placeholder: "Paste the whole reply here", style: "display:block;width:100%;margin-top:2px", oninput: e => { PT.reply = e.target.value; } }, PT.reply)),
       el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" },
-        el("button", { class: "btn primary", onclick: () => { let n; try { n = fdRead(FD.reply, f.brand); } catch (e) { FD.err = e.message; render(); return; } const have = new Set(FD.items.map(fdKey)); const add = n.filter(x => !have.has(fdKey(x))); FD.items = add.concat(FD.items).slice(0, 60); fdSave(); FD.reply = ""; go("list"); FD.msg = add.length + " added" + (n.length - add.length ? ", " + (n.length - add.length) + " already on your list" : "") + ". Check each website before you pitch."; render(); } }, "Read the reply"),
-        el("button", { class: "btn", onclick: () => go("form") }, "Back"))));
+        el("button", { class: "btn primary", onclick: () => { try { PT.out = ptRead(PT.reply, o); } catch (e) { PT.err = e.message; render(); return; } PT.view = ptLangs(o)[0]; PT.pdf = {}; if (!PT.fixing) PT.leadId = null; PT.fixing = false; PT.follow = PT.follow || ptLocalDay(4); go("result"); } }, "Read the reply"),
+        el("button", { class: "btn", onclick: () => go("form") }, "Back to the details"))));
   }
-  const mine = FD.items.filter(x => (x.brand || "business") === f.brand), pick = mine.filter(x => x.sel && !x.done && !fdInLeads(x)).length;
-  const card = x => {
-    const inL = fdInLeads(x), off = x.done || inL, cb = el("input", { type: "checkbox", style: "width:22px;height:22px;flex:none;margin-top:2px", "aria-label": "Target " + x.name, disabled: off ? "" : null, onchange: e => { x.sel = e.target.checked; fdSave(); render(); } });
-    cb.checked = !!x.sel && !off;
-    return el("div", { class: "card", style: "border-left:8px solid " + brandFor(x.brand || "business").colors.blue + (off ? ";opacity:.6" : "") },
-      el("label", { style: "display:flex;gap:12px;align-items:flex-start;cursor:pointer" }, cb, el("span", { style: "min-width:0" },
-        el("span", { style: "display:block;font-weight:700;color:var(--navy)" }, x.name, x.done ? el("span", { class: "pill", style: "margin-left:8px" }, "Pitched") : inL ? el("span", { class: "pill", style: "margin-left:8px" }, "Already in Leads") : null),
-        el("span", { class: "muted", style: "display:block;margin:2px 0" }, [x.type, x.area, x.size !== "unknown" ? x.size : ""].filter(Boolean).join(" · ")),
-        x.why ? el("span", { style: "display:block;margin:2px 0" }, x.why) : null,
-        x.brand === "seniors" && (x.mlang || x.prog || x.progEx || x.room) ? el("span", { class: "muted", style: "display:block;margin:2px 0;font-size:13px" }, [x.mlang ? "Members: " + x.mlang : "", x.prog === "yes" ? "Runs programs" + (x.progEx ? " (" + x.progEx + ")" : "") : x.prog === "no" ? "No programs seen" : "", x.room ? "Has a room" : ""].filter(Boolean).join(" \u00B7 ")) : null,
-        el("span", { class: "muted", style: "display:block;font-size:13px;word-break:break-all" }, [x.first, x.role, x.email].filter(Boolean).join(" \u00B7 ") || "No published contact: find it on their site"))),
-      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px" },
-        x.url ? el("a", { class: "btn sm", href: x.url, target: "_blank", rel: "noopener", style: "text-decoration:none" }, "Open website") : null,
-        x.logo ? el("a", { class: "btn sm", href: x.logo, target: "_blank", rel: "noopener", style: "text-decoration:none" }, "Open logo") : null,
-        el("button", { class: "btn sm danger", onclick: () => { FD.items = FD.items.filter(y => y.id !== x.id); fdSave(); render(); } }, "Remove")));
-  };
-  return shell(...head, banner, errBox,
-    el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin:8px 0" },
-      el("button", { class: "btn primary", disabled: !pick, onclick: fdSend }, "Send " + pick + " ticked to the Pitch builder"),
-      el("button", { class: "btn", onclick: () => go("form") }, "New search"),
-      el("button", { class: "btn", onclick: () => { mine.forEach(x => { if (!x.done && !fdInLeads(x)) x.sel = true; }); fdSave(); render(); } }, "Tick all"),
-      el("button", { class: "btn", onclick: () => { if (confirm("Clear this list? Prospects already added to Leads stay there.")) { FD.items = FD.items.filter(x => (x.brand || "business") !== f.brand); fdSave(); go("form"); } } }, "Clear list")),
-    el("p", { class: "muted", style: "margin:0 0 8px" }, mine.length + " on your list, kept on this device only. Open each website to check it is real and a good fit before you pitch. Only write to addresses published for business use, and honour any \"no thanks\" (CASL)."),
-    ...mine.map(card));
+  const langs = ptLangs(o), L = langs.includes(PT.view) ? PT.view : langs[0], d = PT.out[L], T = PT_TXT[L];
+  const seg = langs.length > 1 ? el("div", { class: "seg", role: "group", "aria-label": "Language" }, langs.map(x => el("button", { "aria-pressed": String(L === x), onclick: () => { PT.view = x; render(); } }, PT_TXT[x].lang))) : null;
+  const mail = ptEmail(o, d, L), sc = Math.min(1, (window.innerWidth - 48) / 794);
+  const pageBox = el("div", { style: "width:" + Math.round(794 * sc) + "px;height:" + Math.round(1123 * sc) + "px;overflow:hidden;border:1px solid #d9dee5;margin:8px 0" }, el("div", { style: "transform:scale(" + sc + ");transform-origin:0 0;width:794px;height:1123px" }, ptPage(o, d, L)));
+  const cp = (label, txt, ok) => el("button", { class: "btn sm", onclick: async () => say((await copyText(txt)) ? ok : "Could not copy.") }, label);
+  const flags = ptFlags(PT.out, o);
+  const flagBox = flags.length ? el("div", { class: "note warn", role: "alert" }, el("strong", null, "Check the wording before you send."),
+    el("ul", { style: "margin:6px 0 8px;padding-left:18px" }, flags.slice(0, 8).map(f => el("li", null, "\"" + f.word + "\" (" + f.L.toUpperCase() + "): " + f.line))),
+    el("p", { style: "margin:0 0 8px;font-size:13px" }, "These can read as a promise of results, or as clinical work. Edit them by hand, or copy a prompt that asks the chatbot to rewrite only these lines. Paste it into the SAME chat."),
+    el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, cp("Copy a fix prompt", ptFixPrompt(PT.out, o, flags), "Fix prompt copied. Paste it into the same AI chat, then use Paste the fixed reply."),
+      el("button", { class: "btn sm", onclick: () => { PT.fixing = true; PT.reply = ""; PT.err = ""; PT.msg = "Paste the corrected reply below."; PT.stage = "paste"; render(); window.scrollTo(0, 0); } }, "Paste the fixed reply"))) : null;
+  return shell(...head, banner, errBox, seg, flagBox,
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "3. Email (plain text)"),
+      el("p", { style: "margin:0;font-weight:700" }, "Subject: " + d.subject), el("pre", { style: "white-space:pre-wrap;word-break:break-word;font:inherit;margin:8px 0" }, mail),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, cp("Copy subject", d.subject, "Subject copied."), cp("Copy email", mail, "Email copied."), cp("Copy tracked link", ptLink(o, L), "Link copied.")),
+      el("p", { class: "muted", style: "margin:10px 0 0;font-size:13px" }, "Send it as plain text without attachments or images, so it is more likely to reach the inbox. Send the PDF after they reply or at the meeting. Only write to a business address that is published for business purposes, about something that matters to their work, and honour any \"no thanks\" (Canada's anti-spam law, CASL). Read it once before sending: nothing here is checked for facts.")),
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "LinkedIn message"), el("p", { style: "margin:0" }, d.linkedin), el("div", { style: "margin-top:8px" }, cp("Copy LinkedIn message", d.linkedin, "LinkedIn message copied."))),
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "One-page PDF (" + T.lang + ")"), pageBox,
+      el("button", { class: "btn primary", disabled: !!PT.busy, onclick: async () => { PT.busy = L; PT.msg = "Making the PDF..."; render(); try { const b = await ptPdf(o, d, L); if (PT.pdf[L]) URL.revokeObjectURL(PT.pdf[L]); PT.pdf[L] = URL.createObjectURL(b); PT.msg = "PDF ready. Tap Download PDF."; } catch (e) { PT.msg = "Could not make the PDF (it needs an internet connection the first time). " + (e.message || ""); } PT.busy = ""; render(); } }, PT.busy ? "Making the PDF..." : "Make the PDF"),
+      PT.pdf[L] ? el("a", { class: "btn", href: PT.pdf[L], download: "Pitch-" + ptSlug(o) + "-" + L + ".pdf", style: "text-decoration:none;display:inline-block;margin-left:8px" }, "Download PDF") : null),
+    el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "4. Track it in Leads"),
+      PT.leadId ? el("p", { style: "margin:0" }, "Added to your Leads.") : el("p", { class: "muted", style: "margin:0 0 6px" }, "When you have sent it, add it to your Leads. It starts at \"Invited to call\" and appears on the Today card on the follow-up date. If they use the tracked link, their feasibility check shows where it came from."),
+      PT.leadId ? null : lab("Follow up on", el("input", { type: "date", value: PT.follow, style: "display:block;margin-top:2px", onchange: e => { PT.follow = e.target.value; } })),
+      PT.leadId ? el("button", { class: "btn primary", onclick: () => openInbox("leads") }, "Open Leads") : el("button", { class: "btn primary", onclick: () => say(ptAddLead()) }, "I sent it: add to Leads")),
+    el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, PT.queue.length ? el("button", { class: "btn primary", onclick: ptNext }, PT.qi + 1 >= PT.queue.length ? "Finish: back to the list" : "Next prospect (" + (PT.qi + 2) + " of " + PT.queue.length + ")") : null, el("button", { class: "btn", onclick: () => go("paste") }, "Paste a different reply"), el("button", { class: "btn", onclick: () => { Object.assign(PT, { stage: "form", prompt: "", reply: "", out: null, err: "", msg: "", pdf: {}, leadId: null, o: { company: "", url: "", industry: "", text: "", first: "", email: "", lang: o.lang, logo: "", logoUrl: "", brand: o.brand } }); render(); window.scrollTo(0, 0); } }, "New prospect")));
 }
 
-/* Home layout helpers: numbered pipeline steps with a connecting line, and section headings. */
-const secHead = (title, sub, first) => el("div", { class: "sech", style: first ? "margin-top:6px" : "" }, el("h2", null, title), sub ? el("p", { class: "muted" }, sub) : null);
-const pstep = (n, btn, hint, last) => el("div", { class: "pls" + (last ? " last" : "") }, el("span", { class: "pnum", "aria-hidden": "true" }, String(n)), el("div", { class: "pbody" }, btn, hint ? el("p", { class: "phint" }, hint) : null));
-/* The Business / Seniors switch is the most important control in the toolkit: it decides which tools, wording, branding and finders you get. */
-const BRAND_TOOLS = {
-  seniors: "Seniors workshop materials (handout, workbook, deck, survey), Surveys, Speaking engagements, and the Prospect finder and Pitch builder for organizations that serve seniors.",
-  business: "Business session packs, the Feasibility check with proposals and client documents, Site availability, and the Prospect finder and Pitch builder for local businesses."
-};
-function switchBrand(key) { if (S.brand === key) return; S.brand = key; S.sel = [BASE[key]]; S.typeId = BASE[key]; render(); window.scrollTo(0, 0); }
-function brandSwitch() {
-  /* The big two-card picker was replaced (2026-12-01) by the brand pill in the header, which switches with one tap.
-     This band still says which brand is active and what it changes. */
-  const cur = BRANDING.brands[S.brand], c = cur.colors, other = S.brand === "seniors" ? "business" : "seniors";
-  return el("div", { class: "bnd", role: "status", style: "background:" + c.light + ";border-left:10px solid " + c.blue + ";color:#1f2933" },
-    el("strong", null, "You are working in: " + cur.name), BRAND_TOOLS[S.brand],
-    el("button", { class: "btn link", style: "margin-top:6px;padding:6px 0;text-align:left", onclick: () => switchBrand(other) },
-      "Switch to " + BRANDING.brands[other].name + " (or tap the pill at the top)"));
+/* ==========================================================================
+   PROSPECT FINDER  -  step before the Pitch builder. Pick brand, area and types, copy a prompt for a free AI chat with web search,
+   paste the reply (JSON list of real businesses or organizations), tick the ones to target, then send them to the Pitch builder
+   one at a time (queue). The list is kept on this device only (localStorage awr_pf_v1); no table. Nothing is sent from here.
+   ========================================================================== */
+const FD_KEY = "awr_pf_v1";
+const FD = { stage: "form", f: { brand: "business", area: "", types: "", notes: "", count: "10", mlang: "any", warm: "any", room: true }, prompt: "", reply: "", items: [], err: "", msg: "", loaded: false };
+function fdLoad() {
+  if (FD.loaded) return; FD.loaded = true;
+  try { const j = JSON.parse(localStorage.getItem(FD_KEY) || "null"); if (j && Array.isArray(j.items)) { FD.items = j.items.slice(0, 60); if (j.f && typeof j.f === "object") Object.assign(FD.f, j.f); if (FD.items.length) FD.stage = "list"; } } catch (e) { /* storage unavailable */ }
 }
-function homeScreen() {
-  const NC = newCounts(), nTot = NC.wait + NC.inq + NC.leads;
-  const parts = [NC.inq ? NC.inq + " new inquir" + (NC.inq === 1 ? "y" : "ies") : "", NC.wait ? NC.wait + " new on the waitlist" : "", NC.leads ? NC.leads + " new lead" + (NC.leads === 1 ? "" : "s") : ""].filter(Boolean);
-  /* Reminder stripe: shows once the capability table is 90 days old; importing a refreshed table (new verified date) clears it. */
-  const capsAge = fxAge(loadCaps());
-  const capsStripe = capsAge >= CAPS_REFRESH_DAYS ? el("button", { class: "note warn", role: "status", style: "display:block;width:100%;text-align:left;font:inherit;cursor:pointer;font-weight:700", onclick: () => {
-    S.brand = "business"; S.sid = null; S.name = ""; S.feasSaved = null; S.lead = null; lastSaved = ""; S.fx = { tool: "claude", reqs: [], request: "", msg: "", imp: "", users: 5, flows: 1, assess: false, train: 0 };
-    S.screen = "feas"; render(); const t = document.getElementById("caps-refresh"); if (t) t.scrollIntoView({ block: "start" }); else window.scrollTo(0, 0); } },
-    "Time to refresh the feasibility rules: last verified " + loadCaps().verified + " (" + capsAge + " days ago). The website shows this date to clients. Tap to refresh now (about 5 minutes).") : null;
-  const banner = nTot ? el("div", { class: "note", role: "status", style: "border-left:10px solid #B42318;background:#FEF3F2;color:#7A271A;font-weight:700" }, "New since you last looked: " + parts.join(", ") + ".") : null;
-  const artBtns = ARTIFACT_ORDER.map(a => {
-    const o = OUTPUT_TYPES[artId(S.brand, a)];
-    return el("button", { class: "opt multi", "aria-pressed": String(S.sel.includes(o.id)), onclick: () => {
-      S.sel = S.sel.includes(o.id) ? S.sel.filter(x => x !== o.id) : S.sel.concat(o.id);
-      S.sel.sort((x, y) => ARTIFACT_ORDER.indexOf(OUTPUT_TYPES[x].art) - ARTIFACT_ORDER.indexOf(OUTPUT_TYPES[y].art));
-      render();
-    } }, el("span", { class: "dot" }), el("span", null, L(o.label), el("small", null, L(o.desc))));
+function fdSave() { try { localStorage.setItem(FD_KEY, JSON.stringify({ f: FD.f, items: FD.items })); } catch (e) { /* storage unavailable */ } }
+const fdTypes = brand => (brand === "seniors" ? PT_INDUSTRY_S : PT_INDUSTRY).slice(1).map(x => x[0]);
+const fdKey = x => String(x.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const fdInLeads = x => Store.all().some(r => r.lead && !r.lead.archived && (String(r.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "") === fdKey(x) || (x.email && (r.lead.contact || "").toLowerCase().includes(x.email))));
+function fdPrompt(f) {
+  const sen = f.brand === "seniors", types = fdTypes(f.brand), n = Math.max(3, Math.min(15, parseInt(f.count, 10) || 10));
+  const who = sen
+    ? "I run AI with Robert for Seniors in Montréal: I teach people 60 and over to use ChatGPT and other AI tools safely, through group workshops at an organization's location or online, in English or French. I need ORGANIZATIONS that serve or host seniors and could book such a workshop for their members: libraries, retirement residences, community or senior centres, municipal recreation departments, clubs and associations, cultural or religious communities."
+    : "I run AI with Robert for Business in Montréal: I help owner-run small businesses (about 3 to 20 people) get more from the low-cost AI plans they already pay for, by turning repeating admin and communication tasks into documented workflows. I need SMALL LOCAL BUSINESSES that have repeating admin or communication work (client questions, quotes, reminders, documents, follow-ups) and could benefit.";
+  return [who, "",
+    "SEARCH BRIEF",
+    "Area: " + (f.area.trim() || "Montréal"),
+    "Kinds to look for: " + (f.types.trim() || "any of: " + types.join(", ")),
+    f.notes.trim() ? "Extra guidance: " + f.notes.trim() : "",
+    sen && f.mlang !== "any" ? "Members' language: prefer organizations whose members mainly speak " + ({ en: "English", fr: "French", both: "both English and French" })[f.mlang] + "." : "",
+    sen && f.warm === "yes" ? "Prefer organizations that already run talks, speaker series or computer or technology classes for older adults (they are used to hosting sessions)." : "",
+    sen && f.warm === "no" ? "Prefer organizations that run activities for older adults but do not yet offer technology or AI sessions." : "",
+    sen && f.room ? "Prefer organizations that have a room or space where an in-person group session could be held." : "",
+    "How many: up to " + n + ", the best fits first.",
+    "", "Use web search. For each one, open its own website to confirm it exists, is currently operating and is in the area.",
+    "", "RULES (strict)",
+    "- Real, currently operating " + (sen ? "organizations" : "businesses") + " only, each with a website you actually opened. If you cannot confirm a website, leave it out. Never invent a name, address, website, email or person.",
+    "- Skip: large companies, chains and franchises, government bodies (except a municipal recreation department for seniors), companies with no website, and anyone who sells AI, IT or tutoring services (competitors).",
+    "- Contact details: give a first name and an email ONLY if they are published on the organization's own website as a business contact for this purpose. Otherwise leave both empty. Never guess an email, never use a personal address.",
+    sen ? "- Also return: \"member_language\" (english, french, bilingual or unknown, from what you saw), \"runs_programs\" (yes, no or unknown: do they run activities, talks or classes for older adults), \"program_example\" (one real program or event you saw, up to 15 words, or empty), \"contact_role\" (the published job title of the person who runs programs, such as activities coordinator, or empty) and \"has_room\" (yes or unknown)." : "",
+    "- \"logo_url\": a direct link to the image file of their logo (png, jpg, svg or webp) exactly as it appears in the page you opened (header or footer image). Only if you actually saw it; otherwise leave it empty. Never guess a file name.",
+    "- \"type\" must be exactly one of: " + types.map(x => '"' + x + '"').join(", ") + ".",
+    "- \"why\": one short sentence (up to 25 words) naming something you actually saw on their site that makes them a fit" + (sen ? " (a program or activity for older adults)." : " (a repeating task or service)."),
+    "- \"size\" is one of solo, small, medium, unknown. Say unknown if the site does not show it. \"source\" is the page where you found the contact or the basic facts.",
+    "", "Reply with this JSON object only:",
+    '{"prospects": [{"name": "", "website": "https://", "type": "", "area": "neighbourhood or city", "why": "", "size": "unknown", "contact_first_name": "", "contact_email": "", "logo_url": "", "source": "https://"' + (sen ? ', "member_language": "unknown", "runs_programs": "unknown", "program_example": "", "contact_role": "", "has_room": "unknown"' : "") + '}]}',
+    "", JSON_RULES].filter(x => x !== "").join("\n");
+}
+function fdRead(text, brand) {
+  /* Tolerant: the list may sit under any key (prospects, businesses, results...), be a bare [ ... ] list, or be a single object. */
+  let raw = null, rerr = null; try { raw = readAiJson(text); } catch (e) { rerr = e; }
+  const pick = r => { if (Array.isArray(r)) return r; if (!r || typeof r !== "object") return null; const k = ["prospects", "businesses", "organizations", "organisations", "results", "list", "items", "leads", "companies"].find(x => Array.isArray(r[x])) || Object.keys(r).find(x => Array.isArray(r[x]) && r[x].some(y => y && typeof y === "object" && (y.name || y.company))); return k ? r[k] : (r.name ? [r] : null); };
+  let arr = pick(raw);
+  if (!arr || !arr.length) { const t = String(text || "").replace(/```[A-Za-z]*/g, ""), i = t.search(/\[\s*\{/), j = t.lastIndexOf("]"); if (i >= 0 && j > i) { try { arr = JSON.parse(t.slice(i, j + 1).replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, "$1")); } catch (e) { /* fall through */ } } }
+  if ((!arr || !arr.length) && rerr && !raw) throw rerr;
+  if (raw && typeof raw === "object" && (raw.headline_en || raw.headline_fr || raw.email_subject_en || raw.email_subject_fr)) throw new Error("That reply is a pitch, not a prospect list. Paste it in the Pitch builder instead, or start a new chat in the AI app and use the finder prompt there.");
+  if (!arr || !arr.length) throw new Error("No list found. The reply should contain {\"prospects\": [ ... ]}. In the AI chat say: \"Send the same list again as the JSON object, inside one code block\", then copy that.");
+  const one = (s, n) => String(s == null ? "" : s).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "").replace(/\s+/g, " ").trim().slice(0, n), types = fdTypes(brand), seen = {}, out = [];
+  arr.forEach((x, i) => {
+    if (!x || typeof x !== "object") return;
+    const name = one(x.name, 80); if (!name || seen[fdKey({ name })]) return;
+    let url = one(x.website || x.url, 200); if (url && !/^https?:\/\//i.test(url) && /^[\w-]+(\.[\w-]+)+/.test(url)) url = "https://" + url;
+    if (url && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(url)) url = "";
+    const email = one(x.contact_email || x.email, 120).toLowerCase(), size = one(x.size, 10).toLowerCase();
+    seen[fdKey({ name })] = 1;
+    out.push({ id: "f" + Date.now().toString(36) + i, brand, name, url, type: types.includes(x.type) ? x.type : "", area: one(x.area, 60), why: one(x.why, 200), size: ["solo", "small", "medium"].includes(size) ? size : "unknown", mlang: (m => ["english", "french", "bilingual"].includes(m) ? m : "")(one(x.member_language, 12).toLowerCase()), prog: (m => ["yes", "no"].includes(m) ? m : "")(one(x.runs_programs, 8).toLowerCase()), progEx: one(x.program_example, 120), role: one(x.contact_role, 60), room: one(x.has_room, 8).toLowerCase() === "yes",
+      logo: (l => /^https:\/\/[^\s]+\.[^\s]+$/i.test(l) ? l : "")(one(x.logo_url || x.logo, 300)), first: one(x.contact_first_name || x.first_name, 40), email: /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email) ? email : "", source: one(x.source, 200), sel: false, done: false });
   });
-  const langSeg = el("div", { class: "seg dark", role: "group" },
-    ["en", "fr"].map(code => el("button", { "aria-pressed": String(S.lang === code), onclick: () => { S.lang = code; render(); } }, code === "en" ? "English" : "Français")));
-  return shell(
-    todayCard(), banner, capsStripe, brandSwitch(),
-    el("h1", null, t("homeTitle")),
-    el("p", { class: "muted" }, t("homeSub")),
-    secHead("Win clients", "Your sales pipeline: leads first, then finding and pitching new clients, then checking what brings people in.", true),
-    pstep(1, el("button", { class: "btn", style: newStyle(NC.leads), onclick: () => openInbox("leads") }, "Leads", newPill(NC.leads)), S.brand === "business" ? "Every lead lands here: website checks, messages, your pitches and talk QR codes. Open one to run its feasibility check." : "Every lead lands here: website messages, your pitches and talk QR codes. A won lead gets an invoice, then the after-session follow-up.", S.brand !== "business"),
-    pstep(2, el("button", { class: "btn", onclick: () => { fdLoad(); FD.msg = ""; FD.err = ""; FD.f.brand = S.brand; FD.stage = FD.items.some(x => (x.brand || "business") === S.brand) ? "list" : "form"; S.screen = "finder"; render(); window.scrollTo(0, 0); } }, "Prospect finder: " + (S.brand === "seniors" ? "seniors organizations" : "businesses")), "Tick the ones to target and send them to the Pitch builder."),
-    pstep(3, el("button", { class: "btn", onclick: () => { PT.msg = ""; PT.err = ""; if (!PT.queue.length && !PT.out && !PT.o.company.trim()) PT.o.brand = S.brand; S.screen = "pitch"; render(); window.scrollTo(0, 0); } }, "Pitch builder: find clients"), "Writes the email, PDF and LinkedIn message. Marking a pitch as sent adds it to Leads."),
-    S.brand === "business" ? pstep(4, el("button", { class: "btn", onclick: () => { S.sid = null; S.name = ""; S.feasSaved = null; S.lead = null; lastSaved = ""; S.fx = { tool: "claude", reqs: [], request: "", msg: "", imp: "", users: 5, flows: 1, assess: false, train: 0 }; S.screen = "feas"; render(); window.scrollTo(0, 0); } }, "Feasibility check: can the client's plan do it?"), "Can the client's plan do it? Builds the proposal; a won lead goes on to an invoice.", true) : null,
-    pstep(S.brand === "business" ? 5 : 4, el("button", { class: "btn", onclick: () => { S.screen = "analytics"; render(); window.scrollTo(0, 0); if (S.met) S.met.status = "idle"; metLoad(); } }, "Website metrics and analytics"), "Who visits your websites and what they do. Shows what is bringing people in."),
-    secHead("Run the sessions", "Prepare the session, deliver it, keep the materials."),
-    el("div", { class: "card" },
-      el("h2", { style: "margin-top:0" }, t("startNew")),
-      el("p", { class: "muted" }, "Brand for this session: ", el("strong", null, brandFor(S.brand).name), " (change it with the switch at the top)."),
-      el("p", { class: "muted" }, t("pickArts")), artBtns,
-      S.sel.length ? null : el("p", { class: "muted", role: "alert" }, t("pickNone")),
-      el("p", { class: "muted" }, t("sessionLang")), langSeg,
-      el("button", { class: "btn primary", disabled: !S.sel.length, onclick: () => {
-        if (!S.sel.length) return;
-        S.step = 0; S.answers = {}; S.paste = ""; S.errors = []; S.result = null; S.results = {}; S.pastes = {}; S.typeId = S.sel[0];
-        S.sid = newId(); S.name = ""; S.feasSaved = null; S.lead = null; S.created = Date.now(); lastSaved = ""; S.libSig = ""; S.screen = "intake"; render();
-      } }, t("start")),
-      el("button", { class: "btn", style: "margin-top:8px", onclick: () => openIntakePrefill(null, "home") }, "Or pre-fill the intake from a lead (AI)")),
-    el("button", { class: "btn", onclick: () => { S.sMsg = ""; S.sErrs = []; S.screen = "sessions"; render(); window.scrollTo(0, 0); } }, "Saved materials (" + Store.all().length + ")"),
-    el("button", { class: "btn", onclick: () => { const T = talksState(); T.msg = ""; T.edit = null; if (T.status !== "loading") T.status = "idle"; S.screen = "talks"; render(); window.scrollTo(0, 0); talkLoad(); } }, "Speaking engagements"),
-    secHead("After the event", "Capture what you learned and what clients say."),
-    el("button", { class: "btn", onclick: tmOpen }, "Testimonials"),
-    S.brand === "seniors" ? el("button", { class: "btn", onclick: () => { svState().msg = ""; S.screen = "surveys"; render(); window.scrollTo(0, 0); svLoad(); } }, "Surveys" + (S.sv && S.sv.rows ? " (" + S.sv.rows.length + ")" : "")) : null,
-    secHead("Settings and backup", ""),
-    el("button", { class: "btn", style: "text-align:left", onclick: () => { S.cap.status = "idle"; S.cap.msg = ""; S.screen = "cap"; render(); window.scrollTo(0, 0); capLoad(); } },
-      el("span", { style: "display:block;font-weight:700" }, "Site availability"),
-      S.cap.rows ? CAP_SITES.filter(x => x.id === S.brand).map(x => { const rw = S.cap.rows[x.id], k = capState(rw, Date.now()).k, reo = capReopen(rw), more = k === "scheduled" ? "Scheduled at capacity " + capWindow(rw) : k === "on" && rw && !rw.manual_on ? "At capacity " + capWindow(rw) : "";
-        return el("span", { style: "display:block;margin-top:6px" }, el("span", { style: "display:flex;align-items:center;gap:10px;font-weight:600" },
-          el("span", { "aria-hidden": "true", style: "flex:none;width:16px;height:16px;border-radius:50%;background:" + { on: "#B42318", scheduled: "#14632F", off: "#14632F" }[k] }),
-          el("span", null, x.name.split(" ")[0] + ": " + { on: "AT CAPACITY", scheduled: "open", off: "open" }[k])),
-          more ? el("span", { class: "muted", style: "display:block;font-weight:400;margin-top:2px" }, more) : null,
-          k === "on" && reo ? el("span", { class: "muted", style: "display:block;font-weight:400" }, "Reopens " + reo) : null); }) : el("span", { class: "muted", style: "display:block;margin-top:4px;font-weight:400" }, "Loading...")),
-    el("button", { class: "btn", onclick: () => pickBackup(() => { S.screen = "sessions"; render(); window.scrollTo(0, 0); }) }, t("importBackup")),
-    cloudLine(),
-    el("div", { class: "note" }, t("standing")),
-    el("p", { class: "muted", style: "text-align:center" }, S.auth.email ? t("signedInAs") + " " + S.auth.email : ""),
-    el("button", { class: "btn link", onclick: signOut }, t("signOut")));
+  if (!out.length) throw new Error("The list had no usable names. In the AI chat say: \"Send the list again with a name and a website for each\", then copy that.");
+  return out.slice(0, 30);
 }
-
-function isAnswered(q) {
-  const v = S.answers[q.id];
-  if (q.type === "multi") return Array.isArray(v) && v.length > 0;
-  return v != null && String(v).trim() !== "";
+/* LOOKALIKE FINDER: from a won lead, open the Prospect finder form already filled in to find organizations like that client. No new prompt:
+   it writes the "Anything else" note of the finder form (the finder's own prompt, rules and list handling do the rest). Recipe "Lookalike finder". */
+function lookalikeStart(r) {
+  fdLoad();
+  const l = r.lead || {}, po = l.pitch && l.pitch.o, brand = r.brand === "seniors" ? "seniors" : "business", kind = po && po.industry ? String(po.industry) : "", site = po && po.url ? String(po.url) : "";
+  FD.f.brand = brand;
+  if (kind && fdTypes(brand).includes(kind)) FD.f.types = kind;
+  if (!String(FD.f.area || "").trim()) FD.f.area = "Montréal";
+  FD.f.notes = ("Similar to my client " + String(r.name || "").trim() + (kind ? " (" + kind + ")" : "") + (site ? ", website " + site : "") + ": same kind, about the same size, nearby. Not them.").slice(0, 300);
+  FD.stage = "form"; FD.prompt = ""; FD.reply = ""; FD.err = ""; FD.msg = "Filled in from " + (r.name || "your client") + ". Check the area, then continue."; S.screen = "finder"; render(); window.scrollTo(0, 0);
 }
-
-function intakeScreen() {
-  const qs = visibleQs(S.brand, S.sel), q = qs[Math.min(S.step, qs.length - 1)], total = qs.length;
-  const nextBtn = el("button", { class: "btn primary", onclick: () => {
-    if (S.step < total - 1) S.step++; else S.screen = "hub";
-    render(); window.scrollTo(0, 0);
-  } }, S.step < total - 1 ? t("next") : t("toHub"));
-  const refresh = () => { nextBtn.disabled = q.required && !isAnswered(q); };
-
-  let input;
-  if (q.type === "transcript") input = transcriptInput(q, refresh);
-  else if (q.type === "text") {
-    input = el("textarea", { "aria-label": L(q.label), oninput: e => { S.answers[q.id] = e.target.value; refresh(); } });
-    input.value = S.answers[q.id] || "";
-  } else {
-    const multi = q.type === "multi";
-    input = el("div", null, q.options.map(o => {
-      const on = () => multi ? (S.answers[q.id] || []).includes(o.id) : S.answers[q.id] === o.id;
-      const b = el("button", { class: "opt" + (multi ? " multi" : ""), "aria-pressed": String(on()), onclick: () => {
-        if (multi) { const a = S.answers[q.id] || []; S.answers[q.id] = a.includes(o.id) ? a.filter(x => x !== o.id) : a.concat(o.id); }
-        else S.answers[q.id] = o.id;
-        input.querySelectorAll("button").forEach((btn, i) => btn.setAttribute("aria-pressed", String(
-          multi ? (S.answers[q.id] || []).includes(q.options[i].id) : S.answers[q.id] === q.options[i].id)));
-        refresh();
-      } }, el("span", { class: "dot" }), el("span", null, L(o)));
-      return b;
-    }));
-  }
-  refresh();
-  return shell(
-    el("span", { class: "pill" }, t("question") + " " + (S.step + 1) + " " + t("of") + " " + total),
-    el("div", { class: "bar" }, el("i", { style: "width:" + Math.round(((S.step + 1) / total) * 100) + "%" })),
-    el("h1", null, L(q.label)),
-    q.hint ? el("p", { class: "muted" }, L(q.hint)) : null,
-    input,
-    el("div", { class: "note warn" }, t("privacy")),
-    nextBtn,
-    el("button", { class: "btn", onclick: () => { if (S.step > 0) S.step--; else S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back")));
+function fdSend() {
+  const ids = FD.items.filter(x => x.sel && !x.done && !fdInLeads(x)).map(x => x.id);
+  if (!ids.length) { FD.msg = "Tick at least one that is not already in Leads or done."; render(); return; }
+  PT.queue = ids; PT.qi = -1; ptNext();
 }
-
-function hubScreen() {
-  syncCur();
-  const go = (id, screen) => () => { switchTo(id); S.screen = screen; render(); window.scrollTo(0, 0); };
-  const cards = S.sel.map(id => {
-    const ty = OUTPUT_TYPES[id], done = !!S.results[id];
-    return el("div", { class: "card" },
-      el("span", { class: "pill" }, done ? t("hubDone") : t("hubTodo")),
-      el("p", { style: "margin:8px 0 2px;font-weight:700;color:var(--navy)" }, L(ty.label)),
-      el("p", { class: "muted", style: "margin:0 0 6px" }, L(ty.desc)),
-      el("button", { class: "btn sm primary", onclick: go(id, done ? "edit" : (ty.local ? "feas" : "composer")) }, done ? t("hubOpen") : (ty.local ? "Build it on the Feasibility screen" : t("hubPrompt"))),
-      done && !ty.local ? el("button", { class: "btn sm", onclick: go(id, "composer") }, t("hubPromptAgain")) : null);
-  });
-  return shell(el("h1", null, t("hubTitle")), el("p", { class: "muted" }, t("hubSub")), cards,
-    el("button", { class: "btn", onclick: () => { S.step = visibleQs(S.brand, S.sel).length - 1; S.screen = "intake"; render(); window.scrollTo(0, 0); } }, t("hubEditAns")),
-    el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("hubHome")));
-}
-
-/* Optional second message for the same AI chat: makes the first reply more specific to this client. */
-function sharpenPrompt() {
-  return ["Review the JSON you just produced against the intake I gave you. Make it more specific to this client. Do this silently, then send the full corrected JSON.",
-    "- Go through every section, practice prompt, workflow, slide, tip and question. Apply the swap test: if it could appear unchanged in a deliverable for a different client in a different line of work, rewrite it around this client's own details (their role, named tools, named tasks, documents, kinds of email, their own words) or remove it.",
-    "- Fill in every prompt with what the intake already answers. Leave at most one or two [placeholders], only for what changes each time.",
-    "- Rename any title that names a general skill so that it names the client's real task.",
-    "- Put what matters most to this client first and give it the most depth. Do not add items to reach a count.",
-    "- Do not invent facts, tools, clients, numbers or results that are not in the intake. Keep every safety and privacy caution.",
-    "- Keep exactly the same JSON format: same top-level fields and values for schema_version, session_type, output_type and language, and only the block types and fields used before.",
-    JSON_RULES].join("\n");
+/* Try to load the logo link the finder found. Browsers only allow this when the other site permits it; if not, the form shows a link to open it and save it by hand. */
+function ptTryLogo() {
+  const o = PT.o, id = PT.curId, u = o.logoUrl; if (!u || o.logo) return;
+  const im = new Image(); im.crossOrigin = "anonymous";
+  im.onload = () => { try {
+    if (PT.curId !== id || !im.width) return;
+    const k = Math.min(1, 360 / im.width, 150 / im.height), cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(im.width * k)); cv.height = Math.max(1, Math.round(im.height * k));
+    cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); PT.o.logo = cv.toDataURL("image/png"); PT.msg = "Their logo was added."; render();
+  } catch (e) { /* blocked by the other site: the manual link stays */ } };
+  im.onerror = () => { /* keep the manual link */ };
+  im.src = u;
 }

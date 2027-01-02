@@ -1,4 +1,4 @@
-[index.html lines 1468-1705; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 1506-1710; generated piece: copy FIND text from here; the change file names index.html]
 async function leadsFollowUp(rows) {
   const ppl = b => rows.filter(r => r.brand === b).map(r => { const c = r.lead.contact || "", e = (c.match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0], w = c.split("·")[0].trim(); return { name: /@/.test(w) || !w ? r.name : w, email: e, lang: r.lang }; }).filter(x => x.email);
   const parts = ["business", "seniors"].map(b => [b, ppl(b)]).filter(x => x[1].length);
@@ -111,6 +111,12 @@ function leadsScreen() {
     cards.length ? sfl.box : el("p", { class: "muted" }, all.length ? "Nothing in this view." : "No leads yet. Add one above or save a Feasibility check."),
     el("button", { class: "btn link", onclick: () => { S.screen = "home"; render(); window.scrollTo(0, 0); } }, t("back2")));
 }
+/* Names the account a session was created in, when it is not the signed-in one. */
+function sharedFrom(r) {
+  const me = Auth.uid();
+  if (!r || !r.owner || !me || r.owner === me) return "";
+  return "Shared from " + (r.ownerMail || "another account");
+}
 function sessionsScreen() {
   const all = Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).sort((a, b) => b.updated - a.updated);
   const list = S.sFilter === "all" ? all : all.filter(r => r.brand === S.sFilter);
@@ -122,6 +128,7 @@ function sessionsScreen() {
     el("span", { class: "pill", style: "background:" + brandFor(r.brand).colors.blue + ";color:" + (brandFor(r.brand).colors.onAccent || "#fff") }, brandFor(r.brand).name + " \u00B7 " + r.sel.length + " " + t("sessItems") + " \u00B7 " + r.lang.toUpperCase()),
     el("p", { style: "margin:8px 0 2px;font-weight:700;color:var(--navy)" }, r.name || sessionTitle(r)),
     el("p", { class: "muted", style: "margin:0 0 6px" }, when(r.updated) + (r.name ? " \u00B7 " + sessionTitle(r) : "")),
+    sharedFrom(r) ? el("p", { class: "muted", style: "margin:0 0 6px" }, sharedFrom(r)) : null,
     el("input", { type: "text", maxlength: "80", value: r.name || "", placeholder: "Name (optional)", "aria-label": "Name for this saved profile", style: "margin:0 0 6px",
       onchange: e => { const nr = Object.assign({}, r, { name: e.target.value.trim().slice(0, 80), updated: Date.now() }); if (Store.upsert(nr)) { Cloud.push(nr); if (S.sid === r.id) S.name = nr.name; } render(); } }),
     r.feas ? el("div", { style: "display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)" },
@@ -197,43 +204,3 @@ function tabBar() {
     tab("Sites", sc === "cap", to("cap", () => { S.cap.status = "idle"; S.cap.msg = ""; capLoad(); })),
     tab("Analytics", sc === "analytics", to("analytics", () => { if (S.met) S.met.status = "idle"; metLoad(); })));
 }
-
-/* ==========================================================================
-   FEASIBILITY CHECK  -  can a job be delivered on the client's own ~$30/month AI plan?
-   The capability table below is DATA (dated, with sources). conf "sourced" = backed by a page found on the
-   verified date; "general" = well known but not re-checked. Refresh it monthly with the Refresh prompt.
-   ========================================================================== */
-const CAPS_KEY = "awr_toolkit_caps";
-const CAPS_BUILTIN = {
-  verified: "2026-11-11",
-  fx: { rate: 1.4, date: "2026-10-26" },
-  tools: [
-    { id: "chatgpt", name: "ChatGPT Plus", price: "$20 USD/mo (ChatGPT Team about $25 to $30 per user)", url: "https://chatgpt.com/pricing", usd: [25, 30], usdSolo: 20, usdNote: "Plus is $20 for one person; several staff need ChatGPT Team seats." },
-    { id: "claude", name: "Claude Pro", price: "$20 USD/mo (Claude Team needs 5 or more seats)", url: "https://claude.com/pricing", usd: [20, 20], usdNote: "Claude Team pricing not confirmed here (5-seat minimum). Check the vendor." },
-    { id: "gemini", name: "Google AI Pro (Gemini)", price: "$19.99 USD/mo (personal Google account)", url: "https://gemini.google/subscriptions/", usd: [19.99, 19.99], usdNote: "Each person needs their own personal Google account." },
-    { id: "copilot", name: "Microsoft 365 Copilot Business", price: "about $21 USD per user/mo, on top of a Microsoft 365 Business plan", url: "https://www.microsoft.com/en-us/microsoft-365-copilot/business", usd: [21, 43], usdNote: "$21 is the add-on and needs an existing Microsoft 365 Business plan; bundles run about $27 to $43 per user." }
-  ],
-  reqs: [
-    { id: "write", label: "Draft, rewrite and summarize text", help: "Emails, quotes, reports, summaries" },
-    { id: "files", label: "Read uploaded PDFs, documents and spreadsheets", help: "Staff upload files into the chat" },
-    { id: "reuse", label: "Saved instructions reused across chats", help: "Projects, custom GPTs, Gems, custom agents" },
-    { id: "own", label: "Work with the client's own email, calendar and documents", help: "Connected to Gmail, Drive, Outlook, Word and so on" },
-    { id: "sched", label: "Run a task on a schedule", help: "For example a summary every Monday morning" },
-    { id: "auto", label: "Run by itself when something happens", help: "New email, form or invoice triggers it with nobody starting it" },
-    { id: "img", label: "Create images", help: "Illustrations, social posts, product pictures" },
-    { id: "office", label: "Create finished Word, Excel or PowerPoint files", help: "A file the client can open and send" },
-    { id: "web", label: "Research the web with sources", help: "Market, competitor or supplier research" },
-    { id: "team", label: "Several staff using it with shared settings", help: "A team of 5 to 20 on one setup" },
-    { id: "priv", label: "Handles client or customer personal information", help: "Quebec Law 25 applies" },
-    { id: "cost", label: "Fits about $30 per user per month", help: "The client's own subscription cost" }
-  ],
-  cells: {
-    write: { chatgpt: { v: "yes", c: "general" }, claude: { v: "yes", c: "general" }, gemini: { v: "yes", c: "general" }, copilot: { v: "yes", n: "Inside Word, Outlook, Teams and Excel.", s: "https://office-watch.com/2025/microsoft-365-copilot-business-ai-add-on/", c: "sourced" } },
-    files: { chatgpt: { v: "yes", n: "Upload caps vary by plan and can throttle.", s: "https://customgpt.ai/?p=71353", c: "sourced" }, claude: { v: "yes", c: "sourced", s: "https://pickai.pages.dev/articles/claude-pro-vs-free.html" }, gemini: { v: "yes", c: "general" }, copilot: { v: "yes", n: "Works on files in Microsoft 365.", c: "general" } },
-    reuse: { chatgpt: { v: "yes", n: "Projects and custom GPTs.", s: "https://www.chatgpt.com/plans/plus/", c: "sourced" }, claude: { v: "yes", n: "Projects.", s: "https://claude.com/pricing/pro", c: "sourced" }, gemini: { v: "yes", n: "Gems.", s: "https://gemini.google/about/?hl=en-GB", c: "sourced" }, copilot: { v: "yes", n: "Custom agents.", s: "https://www.trustedtechteam.com/blogs/microsoft-365/microsoft-365-copilot-business-everything-you-need-to-know", c: "sourced" } },
-    own: { chatgpt: { v: "partial", n: "Connectors depend on the plan. Google Drive and similar are listed under the Team plan, not Plus.", s: "https://www.usemotion.com/blog/is-chatgpt-pro-worth-it-features-pricing-and-comparison.html", c: "sourced" }, claude: { v: "yes", n: "Gmail, Drive, Docs and Calendar connectors on paid plans. Check the client uses Google.", s: "https://aherisystems-com.pages.dev/tools/claude/features", c: "sourced" }, gemini: { v: "partial", n: "Gemini in Gmail, Docs and Drive. AI Pro needs a personal Google account; a business Workspace account uses Workspace plans instead.", s: "https://gemini.google/bs/subscriptions/?hl=en", c: "sourced" }, copilot: { v: "yes", n: "Only if the client already uses Microsoft 365.", s: "https://www.computingtech.net/2026/04/23/copilot-month-to-month/", c: "sourced" } },
-    sched: { chatgpt: { v: "partial", n: "Tasks exist on Plus with a limit on active tasks (sources disagree: 5 or 10) and they cannot use file uploads or custom GPTs.", s: "https://customgpt.ai/?p=71353", c: "sourced" }, claude: { v: "partial", n: "Scheduled tasks run through Cowork, which is desktop-based. Check it suits the client.", s: "https://aurora-website-4fq.pages.dev/tools/claude", c: "sourced" }, gemini: { v: "partial", n: "Scheduled actions, up to 10 active on a personal account.", s: "https://www.websnp.com/google-ai-pro/features", c: "sourced" }, copilot: { v: "unknown", n: "Not confirmed. Verify before promising." } },
-    auto: { chatgpt: { v: "no", n: "Not a plan feature on its own. Needs an extra automation service or developer work." , c: "general" }, claude: { v: "no", n: "Not a plan feature on its own. Needs an extra automation service or developer work.", c: "general" }, gemini: { v: "no", n: "Not a plan feature on its own. Needs an extra automation service or developer work.", c: "general" }, copilot: { v: "no", n: "Agents with triggers use separate metered pricing, outside the plan.", s: "https://www.microsoft.com/en-za/microsoft-365-copilot/business", c: "sourced" } },
-    img: { chatgpt: { v: "yes", s: "https://overchat.ai/ai-hub/chatgpt-plus-vs-chatgpt-pro", c: "sourced" }, claude: { v: "no", n: "Makes documents, charts and diagrams but not photo-style images.", c: "general" }, gemini: { v: "yes", s: "https://gemini.google/fm/subscriptions/?hl=en-GB", c: "sourced" }, copilot: { v: "unknown", n: "Not confirmed. Verify before promising." } },
-    office: { chatgpt: { v: "partial", n: "Can produce files from chat, quality varies. Check results.", c: "general" }, claude: { v: "yes", n: "Creates Excel, PowerPoint and Word files.", s: "https://ai.zenken.co.jp/en/post/claude-plan-comparison/", c: "sourced" }, gemini: { v: "partial", n: "Builds in Google Docs, Sheets and Slides, then can export.", s: "https://9to5google.com/2026/03/17/google-ai-pro-ultra-features", c: "sourced" }, copilot: { v: "yes", n: "Inside Word, Excel and PowerPoint.", s: "https://www.microsoft.com/en-US/microsoft-365-copilot/business", c: "sourced" } },
-    web: { chatgpt: { v: "yes", n: "Deep Research.", s: "https://www.zapier.com/blog/chatgpt-plus", c: "sourced" }, claude: { v: "yes", n: "Research mode.", s: "https://claude.com/", c: "sourced" }, gemini: { v: "yes", n: "Deep Research.", s: "https://gemini.google/fm/subscriptions/?hl=en-GB", c: "sourced" }, copilot: { v: "yes", n: "Researcher agent.", s: "https://www.trustedtechteam.com/blogs/microsoft-365/microsoft-365-copilot-business-everything-you-need-to-know", c: "sourced" } },

@@ -1,4 +1,52 @@
-[index.html lines 2348-2566; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2345-2586; generated piece: copy FIND text from here; the change file names index.html]
+function leadSources() {
+  const rows = (S.cap.inq || []).filter(x => x.site === "business" && x.extra && x.extra.kind === "feasibility");
+  if (!rows.length) return null;
+  const recs = Store.all(), far = ["booked", "proposal", "won", "after"], g = {};
+  rows.forEach(x => {
+    const raw = String(x.extra.source || "").toLowerCase(), m = raw.match(/^([a-z0-9_-]+)\/(issue-\d{4}-\d{2})(?:-(d\d|fr|related))?/), tq = raw.match(/^qr\/talk-([a-z0-9-]+)/), rc = raw.match(/^referral\/([a-z0-9-]+)/);
+    const chan = m ? m[1] : (raw.split("/")[0] || "direct"), issue = m ? m[2].replace("issue-", "") : "", part = m && m[3] ? m[3] : tq ? "talk:" + tq[1] : rc ? "ref:" + rc[1] : "";
+    const key = chan + "|" + issue + "|" + part, r = recs.find(r => r.id === "wf-" + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60)), stt = r && r.lead ? r.lead.status : "";
+    const o = g[key] || (g[key] = { chan, issue, part, n: 0, booked: 0, won: 0 });
+    o.n++; if (far.includes(stt)) o.booked++; if (stt === "won" || stt === "after") o.won++;
+  });
+  const list = Object.values(g).sort((a, b) => b.n - a.n), byChan = {};
+  list.forEach(o => { byChan[o.chan] = (byChan[o.chan] || 0) + o.n; });
+  const label = o => (o.chan === "imetrobert-blog" ? (o.part === "related" ? "Inside the issue" : "Button inside the issue") : o.chan === "linkedin" ? "LinkedIn" + (o.part === "fr" ? " (French post)" : o.part === "related" ? " (related reading links)" : o.part ? " (follow-up " + o.part.slice(1) + ")" : "") : o.chan === "direct" ? "Direct visit or unknown" : o.part.indexOf("ref:") === 0 ? "Referral: " + (((c => c ? refPerson(c) : "")(Store.all().find(y => y.lead && y.lead.code === o.part.slice(4)))) || o.part.slice(4)) : o.part.indexOf("talk:") === 0 ? "Talk QR: " + (((S.talks && S.talks.rows.find(r => r.d.slug === o.part.slice(5))) || { d: {} }).d.title || o.part.slice(5)) : o.chan) + (o.issue ? " - issue " + o.issue : "");
+  return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Where leads come from (" + rows.length + " website checks)"),
+    el("p", { class: "muted", style: "margin:8px 0" }, "By channel: " + Object.keys(byChan).sort((a, b) => byChan[b] - byChan[a]).map(k => k + " " + byChan[k]).join(", ") + ". Uses the last 300 website messages."),
+    ...list.map(o => el("p", { style: "margin:4px 0" }, el("strong", null, o.n + " "), label(o), o.booked ? " - " + o.booked + " booked or further" : "", o.won ? ", " + o.won + " won" : "")));
+}
+/* LEAD ORIGINS: every lead (both brands, archived too) grouped by where it came from: referral, a pitch you sent, a talk QR code, LinkedIn,
+   the blog, the website, the waitlist, or added by hand. Counts how many were reached (Invited to call or beyond), booked (call or session
+   booked or beyond) and won. Display only; reads the leads already saved. Recipe "Lead origins" in docs/common-edits.md. */
+const LO_ENG = ["contacted", "booked", "proposal", "won", "after"], LO_BOOK = ["booked", "proposal", "won", "after"], LO_WON = ["won", "after"];
+function leadOriginOf(r) {
+  if (leadReferrer(r)) return "Referral";
+  if (r.lead && r.lead.pitch) return "Pitch I sent";
+  const x = leadInquiry(r), src = x && x.extra ? String(x.extra.source || "").toLowerCase().split("/")[0] : "";
+  if (src === "qr") return "Talk QR code";
+  if (src === "linkedin") return "LinkedIn";
+  if (src === "imetrobert-blog") return "The blog";
+  if (/^wl-/.test(r.id)) return "Waitlist sign-up";
+  if (/^(wf|iq)-/.test(r.id)) return "Website";
+  return "Added by hand";
+}
+function leadOrigins() {
+  const recs = Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).filter(r => r.lead);
+  if (!recs.length) return null;
+  const g = {};
+  recs.forEach(r => {
+    const b = r.brand === "seniors" ? "Seniors" : "Business", o = leadOriginOf(r), s = r.lead.status || "new", e = g[b + "|" + o] || (g[b + "|" + o] = { b, o, n: 0, eng: 0, bk: 0, wn: 0 });
+    e.n++; if (LO_ENG.includes(s)) e.eng++; if (LO_BOOK.includes(s)) e.bk++; if (LO_WON.includes(s)) e.wn++;
+  });
+  const brands = ["Business", "Seniors"].filter(b => Object.values(g).some(e => e.b === b));
+  return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Which origin turns into clients (" + recs.length + " leads)"),
+    el("p", { class: "muted", style: "margin:8px 0" }, "Every lead by where it came from: how many you reached, how many booked a call or session, how many you won. With only a few leads in a row, treat it as a hint, not a result."),
+    ...brands.map(b => el("div", { style: "margin:8px 0" }, el("strong", null, b),
+      ...Object.values(g).filter(e => e.b === b).sort((x, y) => y.wn - x.wn || y.bk - x.bk || y.n - x.n).map(e =>
+        el("p", { style: "margin:4px 0" }, el("strong", null, e.n + " "), e.o + " - " + e.eng + " reached, " + e.bk + " booked, " + e.wn + " won")))));
+}
 async function inqAutoLeads() {
   const caps = loadCaps(), fresh = (S.cap.inq || []).filter(x => x.status === "new"), todo = fresh.filter(x => x.site === "business" && x.extra && x.extra.kind === "feasibility");
   let made = 0;
@@ -193,28 +241,3 @@ function fxCallPrompt(caps, transcript) {
     transcript
   ].join("\n\n");
 }
-function parseCallReply(text, caps) {
-  let o; try { o = readAiJson(text); } catch (e) { return { error: e.message }; }
-  if (!o || typeof o !== "object" || Array.isArray(o)) return { error: "That reply is not the expected object." };
-  const ids = caps.reqs.map(r => r.id), arr = v => Array.isArray(v) ? v : [], str = (v, n) => typeof v === "string" ? v.trim().slice(0, n) : "", int = (v, max) => { const n = Math.round(Number(v)); return n > 0 && n <= max ? n : 0; };
-  const needs = arr(o.needs).filter(x => ids.includes(x)).filter((x, i, a) => a.indexOf(x) === i);
-  const ev = o.evidence && typeof o.evidence === "object" && !Array.isArray(o.evidence) ? o.evidence : {};
-  return { needs, evidence: needs.map(id => ({ id, label: caps.reqs.find(r => r.id === id).label, quote: str(ev[id], 120) })), users: int(o.users, 300), flows: int(o.workflows, 50),
-    tools: arr(o.tools).filter(t => ["chatgpt", "claude", "gemini", "copilot"].includes(t)).filter((x, i, a) => a.indexOf(x) === i), summary: str(o.summary, 300),
-    questions: arr(o.questions).map(q => str(q, 150)).filter(Boolean).slice(0, 5), notes: str(o.notes, 200) };
-}
-function applyCallReply(c) {
-  const f = S.fx, order = CAPS_BUILTIN.reqs.map(r => r.id);
-  f.reqs = order.filter(id => f.reqs.includes(id) || c.needs.includes(id));
-  if (c.users) f.users = c.users;
-  if (c.flows) f.flows = c.flows;
-  if (c.tools.length === 1) f.tool = c.tools[0]; else if (c.tools.length > 1) f.tool = "all";
-  if (c.summary) f.request = ((f.request ? f.request + "\n" : "") + "Call: " + c.summary).slice(0, 600);
-  const extra = c.questions.concat(c.notes ? ["Check: " + c.notes] : []);
-  if (extra.length) { S.lead = Object.assign({ status: "new", contact: "", follow: "", note: "" }, S.lead || {}); S.lead.note = ((S.lead.note ? S.lead.note + " " : "") + "Open after call: " + extra.join("; ")).slice(0, 500); }
-  f.callEv = c.evidence;
-}
-const WS_TXT = {
-  en: { need: { write: "Writing: emails, quotes, reports", files: "Summarizing documents, PDFs or spreadsheets", reuse: "Saved prompts my whole team can reuse", own: "Working with my own email, calendar or files", sched: "A task that runs on a schedule", auto: "Something that runs by itself when an email, form or invoice arrives", img: "Creating images or marketing visuals", office: "Ready-made Word, Excel or PowerPoint files", web: "Researching competitors, suppliers or markets", team: "Several people sharing one setup", priv: "Handling customers’ personal information" }, v: { yes: "Yes", partial: "Partly", no: "No", unknown: "Needs a closer look" }, s: { yes: "Your plan can do this today.", partial: "Possible, with conditions or some setup. The specifics are part of a call or the AI Opportunity Assessment.", no: "Not offered by this plan today. There is usually another way to get there, and we can look at it together.", unknown: "I need a closer look before I can confirm this one." }, sAny: { yes: "The common paid plans can do this.", partial: "Possible on some plans, with conditions. Which plan fits you best is part of a call.", no: "Not offered by the common paid plans today. There is usually another way to get there.", unknown: "I need a closer look before I can confirm this one." }, rTitle: "Your preliminary result", rFor: "For your plan: ", rAny: "You do not have a paid plan yet, so this shows what the common paid plans can do.", note: "This is a preliminary result based on public plan information, last verified on ", note2: ". Plans change often, and how to set each item up for your business is not covered here.", nextT: "Next step", next: "Book a free 15-minute call and we will scope what this means for your business. Questions by email are answered within 1 to 2 business days.", book: "Book a 15-minute call", capT: "You are on the waitlist", cap: "I am fully booked right now, so I am not taking calls at the moment. Your result is saved and you have been added to the waitlist. I will contact you as soon as a spot opens." },
-  fr: { need: { write: "Rédaction : courriels, soumissions, rapports", files: "Résumer des documents, des PDF ou des chiffriers", reuse: "Des invites enregistrées que toute mon équipe peut réutiliser", own: "Travailler avec mes propres courriels, mon calendrier ou mes fichiers", sched: "Une tâche qui s’exécute selon un horaire", auto: "Quelque chose qui s’exécute seul à l’arrivée d’un courriel, d’un formulaire ou d’une facture", img: "Créer des images ou des visuels de marketing", office: "Des fichiers Word, Excel ou PowerPoint prêts à utiliser", web: "Faire de la recherche sur des concurrents, des fournisseurs ou des marchés", team: "Plusieurs personnes qui partagent une même configuration", priv: "Traiter des renseignements personnels de clients" }, v: { yes: "Oui", partial: "En partie", no: "Non", unknown: "À vérifier" }, s: { yes: "Votre forfait peut le faire dès aujourd’hui.", partial: "Possible, avec des conditions ou un peu de configuration. Les détails font partie d’un appel ou de l’Évaluation des occasions d’IA.", no: "Ce forfait ne l’offre pas pour l’instant. Il existe habituellement une autre façon d’y arriver, et nous pouvons la regarder ensemble.", unknown: "Je dois regarder de plus près avant de confirmer ce point." }, sAny: { yes: "Les forfaits payants courants peuvent le faire.", partial: "Possible avec certains forfaits, sous conditions. Le choix du forfait qui vous convient fait partie d’un appel.", no: "Les forfaits payants courants ne l’offrent pas pour l’instant. Il existe habituellement une autre façon d’y arriver.", unknown: "Je dois regarder de plus près avant de confirmer ce point." }, rTitle: "Votre résultat préliminaire", rFor: "Pour votre forfait : ", rAny: "Vous n’avez pas encore de forfait payant; voici donc ce que les forfaits payants courants peuvent faire.", note: "Ceci est un résultat préliminaire fondé sur l’information publique des forfaits, vérifiée la dernière fois le ", note2: ". Les forfaits changent souvent, et la façon de mettre chaque élément en place dans votre entreprise n’est pas couverte ici.", nextT: "Prochaine étape", next: "Réservez un appel gratuit de 15 minutes et nous verrons ce que cela représente pour votre entreprise. Je réponds aux questions par courriel dans un délai de 1 à 2 jours ouvrables.", book: "Réserver un appel de 15 minutes", capT: "Vous êtes sur la liste d’attente", cap: "Mon horaire est complet pour le moment; je ne prends donc pas d’appels actuellement. Votre résultat est enregistré et vous avez été ajouté à la liste d’attente. Je vous contacterai dès qu’une place se libère." }
-};

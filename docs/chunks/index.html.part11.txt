@@ -1,4 +1,45 @@
-[index.html lines 2156-2347; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2160-2344; generated piece: copy FIND text from here; the change file names index.html]
+async function wlDelete(x) {
+  if (!confirm("Delete this entry permanently? Use this only for test entries. For real people, use Archive.\n\n" + x.name + (x.organization ? " (" + x.organization + ")" : ""))) return;
+  const r = await sbReq("DELETE", "waitlist_requests?id=eq." + encodeURIComponent(x.id), null, "return=minimal");
+  if (r.ok) { S.cap.wl = (S.cap.wl || []).filter(y => y.id !== x.id); S.cap.wlMsg = "Entry deleted."; } else S.cap.wlMsg = "Not deleted. " + capErr(r);
+  render();
+}
+function wlToLead(x) {
+  const brand = x.site === "seniors" ? "seniors" : "business";
+  const rec = { id: newId(), brand, sel: [BASE[brand]], typeId: BASE[brand], lang: x.language === "fr" ? "fr" : "en", name: (x.organization || x.name).slice(0, 80), created: Date.now(), updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {}, feas: null,
+    lead: { status: "new", contact: [x.organization ? x.name : "", x.email, x.phone].filter(Boolean).join(" · ").slice(0, 120), follow: "", note: ("From the waitlist" + (x.services && x.services.length ? ". Interested in: " + x.services.join(", ") : "") + ".").slice(0, 500) } };
+  if (Store.upsert(rec)) { Cloud.push(rec); S.cap.wlMsg = "Lead created for " + rec.name + ". Find it under Leads."; wlSet(x.id, "contacted"); } else { S.cap.wlMsg = "Could not save the lead on this device."; render(); }
+}
+/* Search + "date captured" filter for the Leads, Inquiries and Waitlist lists. Cards are built once; typing only shows or hides them,
+   so the keyboard stays open. Returns {bar, box}. match(item) is also kept in S.sfMatch[key] (used by "Copy these emails"). */
+function searchable(key, list, cards, textOf, tsOf, siteOf, noun) {
+  const f = S.sf || (S.sf = {}), st = f[key] || (f[key] = { q: "", range: "all", from: "", to: "", sort: "default", site: "all" });
+  const day = 86400000, d0 = new Date(); d0.setHours(0, 0, 0, 0); const s0 = d0.getTime();
+  const span = () => st.range === "today" ? [s0, Infinity] : st.range === "7" ? [s0 - 6 * day, Infinity] : st.range === "30" ? [s0 - 29 * day, Infinity]
+    : st.range === "custom" ? [st.from ? new Date(st.from + "T00:00:00").getTime() : 0, st.to ? new Date(st.to + "T23:59:59.999").getTime() : Infinity] : [0, Infinity];
+  const match = x => { const [a, b] = span(), t = tsOf(x) || 0, q = st.q.trim().toLowerCase(); return (!q || String(textOf(x) || "").toLowerCase().includes(q)) && (st.site === "all" || siteOf(x) === st.site) && (st.range === "all" || (t >= a && t <= b)); };
+  (S.sfMatch || (S.sfMatch = {}))[key] = match;
+  const none = el("p", { class: "muted", style: "display:none" }, "No matches. Clear the search or widen the dates."), count = el("p", { style: "margin:4px 0 10px;font-size:19px;font-weight:700;color:var(--navy)", role: "status" });
+  const wrap = el("div"), order = list.map((x, i) => i);
+  const place = () => { const idx = order.slice(); if (st.sort !== "default") idx.sort((a, b) => (st.sort === "new" ? 1 : -1) * ((tsOf(list[b]) || 0) - (tsOf(list[a]) || 0)) || a - b);
+    idx.forEach(i => wrap.append(cards[i])); wrap.append(none); };
+  const apply = () => { let n = 0; list.forEach((x, i) => { const ok = match(x); cards[i].style.display = ok ? "" : "none"; if (ok) n++; });
+    none.style.display = list.length && !n ? "" : "none"; place(); count.textContent = n + " " + (n === 1 ? noun[0] : noun[1]) + (n === list.length ? "" : " (of " + list.length + " in this view)"); };
+  const q = el("input", { type: "search", placeholder: "Search name, email, phone, notes", "aria-label": "Search", value: st.q, style: "margin-bottom:8px", oninput: e => { st.q = e.target.value; apply(); } });
+  const seg = el("div", { class: "seg dark", role: "group", "aria-label": "Date captured", style: "margin:0 0 8px;flex-wrap:wrap" },
+    [["all", "Any date"], ["today", "Today"], ["7", "7 days"], ["30", "30 days"], ["custom", "Custom"]].map(([k, n]) => el("button", { "aria-pressed": String(st.range === k), onclick: () => { st.range = k; render(); } }, n)));
+  const cnt = k => k === "all" ? list.length : list.filter(x => siteOf(x) === k).length;
+  const siteSeg = el("div", { class: "seg dark", role: "group", "aria-label": "Filter by business", style: "margin:0 0 8px;flex-wrap:wrap" },
+    [["all", "Both"], ["seniors", "Seniors"], ["business", "Business"]].map(([k, n]) => el("button", { "aria-pressed": String(st.site === k), onclick: () => { st.site = k; render(); } }, n + " (" + cnt(k) + ")")));
+  const sortSeg = el("div", { class: "seg dark", role: "group", "aria-label": "Sort by date captured", style: "margin:0 0 8px;flex-wrap:wrap" },
+    [["default", "Default order"], ["new", "Newest first"], ["old", "Oldest first"]].map(([k, n]) => el("button", { "aria-pressed": String(st.sort === k), onclick: () => { st.sort = k; render(); } }, n)));
+  const custom = st.range === "custom" ? el("div", { class: "row2", style: "margin-bottom:8px" },
+    el("label", null, el("span", { class: "muted", style: "display:block" }, "From"), el("input", { type: "date", value: st.from, "aria-label": "Captured from", onchange: e => { st.from = e.target.value; apply(); } })),
+    el("label", null, el("span", { class: "muted", style: "display:block" }, "To"), el("input", { type: "date", value: st.to, "aria-label": "Captured to", onchange: e => { st.to = e.target.value; apply(); } }))) : null;
+  apply();
+  return { bar: list.length ? [q, siteSeg, el("p", { class: "muted", style: "margin:0 0 4px;font-size:13px" }, "Date captured"), seg, custom, el("p", { class: "muted", style: "margin:0 0 4px;font-size:13px" }, "Sort by date captured"), sortSeg, count] : null, box: wrap };
+}
 function waitScreen() {
   const all = S.cap.wl || [], f = S.cap.wlFilter, list = all.filter(x => f === "all" ? x.status !== "archived" : f === "archived" ? x.status === "archived" : x.status === "new");
   const filt = el("div", { class: "seg dark", role: "group", "aria-label": "Filter waitlist", style: "margin:0 0 12px" }, [["new", "New (" + all.filter(x => x.status === "new").length + ")"], ["all", "All"], ["archived", "Archived"]].map(([k, n]) => el("button", { "aria-pressed": String(f === k), onclick: () => { S.cap.wlFilter = k; render(); } }, n)));
@@ -143,51 +184,3 @@ function analyticsScreen() {
 /* Where website feasibility checks came from: groups the saved "Came from" (utm_source/utm_campaign) of each check, e.g.
    "linkedin/issue-2026-12-d2" = LinkedIn follow-up 2 of the December 2026 issue; "-fr" = French post; "imetrobert-blog/issue-2026-12" = the
    button inside the issue itself. Blank = direct visit. Counts checks, calls booked (or further) and won, from the lead's pipeline stage. */
-function leadSources() {
-  const rows = (S.cap.inq || []).filter(x => x.site === "business" && x.extra && x.extra.kind === "feasibility");
-  if (!rows.length) return null;
-  const recs = Store.all(), far = ["booked", "proposal", "won", "after"], g = {};
-  rows.forEach(x => {
-    const raw = String(x.extra.source || "").toLowerCase(), m = raw.match(/^([a-z0-9_-]+)\/(issue-\d{4}-\d{2})(?:-(d\d|fr|related))?/), tq = raw.match(/^qr\/talk-([a-z0-9-]+)/), rc = raw.match(/^referral\/([a-z0-9-]+)/);
-    const chan = m ? m[1] : (raw.split("/")[0] || "direct"), issue = m ? m[2].replace("issue-", "") : "", part = m && m[3] ? m[3] : tq ? "talk:" + tq[1] : rc ? "ref:" + rc[1] : "";
-    const key = chan + "|" + issue + "|" + part, r = recs.find(r => r.id === "wf-" + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60)), stt = r && r.lead ? r.lead.status : "";
-    const o = g[key] || (g[key] = { chan, issue, part, n: 0, booked: 0, won: 0 });
-    o.n++; if (far.includes(stt)) o.booked++; if (stt === "won" || stt === "after") o.won++;
-  });
-  const list = Object.values(g).sort((a, b) => b.n - a.n), byChan = {};
-  list.forEach(o => { byChan[o.chan] = (byChan[o.chan] || 0) + o.n; });
-  const label = o => (o.chan === "imetrobert-blog" ? (o.part === "related" ? "Inside the issue" : "Button inside the issue") : o.chan === "linkedin" ? "LinkedIn" + (o.part === "fr" ? " (French post)" : o.part === "related" ? " (related reading links)" : o.part ? " (follow-up " + o.part.slice(1) + ")" : "") : o.chan === "direct" ? "Direct visit or unknown" : o.part.indexOf("ref:") === 0 ? "Referral: " + (((c => c ? refPerson(c) : "")(Store.all().find(y => y.lead && y.lead.code === o.part.slice(4)))) || o.part.slice(4)) : o.part.indexOf("talk:") === 0 ? "Talk QR: " + (((S.talks && S.talks.rows.find(r => r.d.slug === o.part.slice(5))) || { d: {} }).d.title || o.part.slice(5)) : o.chan) + (o.issue ? " - issue " + o.issue : "");
-  return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Where leads come from (" + rows.length + " website checks)"),
-    el("p", { class: "muted", style: "margin:8px 0" }, "By channel: " + Object.keys(byChan).sort((a, b) => byChan[b] - byChan[a]).map(k => k + " " + byChan[k]).join(", ") + ". Uses the last 300 website messages."),
-    ...list.map(o => el("p", { style: "margin:4px 0" }, el("strong", null, o.n + " "), label(o), o.booked ? " - " + o.booked + " booked or further" : "", o.won ? ", " + o.won + " won" : "")));
-}
-/* LEAD ORIGINS: every lead (both brands, archived too) grouped by where it came from: referral, a pitch you sent, a talk QR code, LinkedIn,
-   the blog, the website, the waitlist, or added by hand. Counts how many were reached (Invited to call or beyond), booked (call or session
-   booked or beyond) and won. Display only; reads the leads already saved. Recipe "Lead origins" in docs/common-edits.md. */
-const LO_ENG = ["contacted", "booked", "proposal", "won", "after"], LO_BOOK = ["booked", "proposal", "won", "after"], LO_WON = ["won", "after"];
-function leadOriginOf(r) {
-  if (leadReferrer(r)) return "Referral";
-  if (r.lead && r.lead.pitch) return "Pitch I sent";
-  const x = leadInquiry(r), src = x && x.extra ? String(x.extra.source || "").toLowerCase().split("/")[0] : "";
-  if (src === "qr") return "Talk QR code";
-  if (src === "linkedin") return "LinkedIn";
-  if (src === "imetrobert-blog") return "The blog";
-  if (/^wl-/.test(r.id)) return "Waitlist sign-up";
-  if (/^(wf|iq)-/.test(r.id)) return "Website";
-  return "Added by hand";
-}
-function leadOrigins() {
-  const recs = Store.all().map(x => cleanSession(x)).filter(c => c.rec).map(c => c.rec).filter(r => r.lead);
-  if (!recs.length) return null;
-  const g = {};
-  recs.forEach(r => {
-    const b = r.brand === "seniors" ? "Seniors" : "Business", o = leadOriginOf(r), s = r.lead.status || "new", e = g[b + "|" + o] || (g[b + "|" + o] = { b, o, n: 0, eng: 0, bk: 0, wn: 0 });
-    e.n++; if (LO_ENG.includes(s)) e.eng++; if (LO_BOOK.includes(s)) e.bk++; if (LO_WON.includes(s)) e.wn++;
-  });
-  const brands = ["Business", "Seniors"].filter(b => Object.values(g).some(e => e.b === b));
-  return el("details", { class: "card" }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "Which origin turns into clients (" + recs.length + " leads)"),
-    el("p", { class: "muted", style: "margin:8px 0" }, "Every lead by where it came from: how many you reached, how many booked a call or session, how many you won. With only a few leads in a row, treat it as a hint, not a result."),
-    ...brands.map(b => el("div", { style: "margin:8px 0" }, el("strong", null, b),
-      ...Object.values(g).filter(e => e.b === b).sort((x, y) => y.wn - x.wn || y.bk - x.bk || y.n - x.n).map(e =>
-        el("p", { style: "margin:4px 0" }, el("strong", null, e.n + " "), e.o + " - " + e.eng + " reached, " + e.bk + " booked, " + e.wn + " won")))));
-}

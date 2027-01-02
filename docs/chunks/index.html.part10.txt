@@ -1,4 +1,17 @@
-[index.html lines 1896-2155; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 1928-2159; generated piece: copy FIND text from here; the change file names index.html]
+  own: { en: { purpose: "Let the AI work with your own email, calendar and documents.", steps: ["Connect only the accounts needed: [email], [calendar], [drive].", "Start with read-only questions, such as 'What needs my reply this week?'", "Add actions one at a time, such as drafting replies for you to approve.", "Review what is connected every [month]."], reuse: "Run it each [morning or week] as a routine." },
+    fr: { purpose: "Laisser l'IA travailler avec vos courriels, votre agenda et vos documents.", steps: ["Connectez seulement les comptes n\u00E9cessaires : [courriel], [agenda], [stockage].", "Commencez par des questions en lecture seule, comme \u00AB Qu'est-ce qui exige ma r\u00E9ponse cette semaine? \u00BB", "Ajoutez les actions une \u00E0 la fois, par exemple r\u00E9diger des r\u00E9ponses \u00E0 approuver.", "V\u00E9rifiez ce qui est connect\u00E9 chaque [mois]."], reuse: "\u00C0 ex\u00E9cuter comme routine chaque [matin ou semaine]." } },
+  sched: { en: { purpose: "Get a recurring task done automatically at a set time, such as a weekly summary.", steps: ["Describe the task and what the result should look like.", "Choose the day and time: [day], [time].", "Choose where the result arrives: [email or app].", "Check the first two results, then adjust the instructions."], reuse: "Runs on its own every [week]." },
+    fr: { purpose: "Faire ex\u00E9cuter automatiquement une t\u00E2che r\u00E9currente \u00E0 heure fixe, par exemple un r\u00E9sum\u00E9 hebdomadaire.", steps: ["D\u00E9crivez la t\u00E2che et \u00E0 quoi doit ressembler le r\u00E9sultat.", "Choisissez le jour et l'heure : [jour], [heure].", "Choisissez o\u00F9 arrive le r\u00E9sultat : [courriel ou application].", "V\u00E9rifiez les deux premiers r\u00E9sultats, puis ajustez les instructions."], reuse: "S'ex\u00E9cute seul chaque [semaine]." } },
+  auto: { en: { purpose: "Have something happen on its own when an event occurs, such as a new form or invoice.", steps: ["Name the trigger: [new email, form or invoice].", "Describe what should happen next: [action].", "Decide what a person must approve before anything is sent.", "Test with a sample, then switch it on."], reuse: "Runs each time the trigger happens." },
+    fr: { purpose: "Faire d\u00E9clencher une action automatiquement lors d'un \u00E9v\u00E9nement, comme un nouveau formulaire ou une facture.", steps: ["Nommez le d\u00E9clencheur : [nouveau courriel, formulaire ou facture].", "D\u00E9crivez ce qui doit se produire ensuite : [action].", "D\u00E9cidez ce qu'une personne doit approuver avant tout envoi.", "Testez avec un exemple, puis activez."], reuse: "S'ex\u00E9cute \u00E0 chaque d\u00E9clenchement." } },
+  img: { en: { purpose: "Create consistent images for posts, products and presentations.", steps: ["Describe the image: [subject], [style], [colours].", "Add your brand details: [logo rules], [fonts].", "Generate 3 options and pick one.", "Ask for one change at a time until it is right."], reuse: "Save the winning description for the next image." },
+    fr: { purpose: "Cr\u00E9er des images coh\u00E9rentes pour publications, produits et pr\u00E9sentations.", steps: ["D\u00E9crivez l'image : [sujet], [style], [couleurs].", "Ajoutez vos \u00E9l\u00E9ments de marque : [r\u00E8gles du logo], [polices].", "G\u00E9n\u00E9rez 3 options et choisissez-en une.", "Demandez une modification \u00E0 la fois jusqu'\u00E0 ce qu'elle soit parfaite."], reuse: "Conservez la description gagnante pour la prochaine image." } },
+  office: { en: { purpose: "Produce a finished Word, Excel or PowerPoint file you can open and send.", steps: ["Give the content and the format wanted: [Word, Excel or PowerPoint].", "Ask for the file and download it.", "Open it and check layout, numbers and names.", "Ask for fixes, then save the final version."], reuse: "Reuse for each [report, tracker or deck]." },
+    fr: { purpose: "Produire un fichier Word, Excel ou PowerPoint termin\u00E9, pr\u00EAt \u00E0 ouvrir et envoyer.", steps: ["Donnez le contenu et le format voulu : [Word, Excel ou PowerPoint].", "Demandez le fichier et t\u00E9l\u00E9chargez-le.", "Ouvrez-le et v\u00E9rifiez la mise en page, les chiffres et les noms.", "Demandez des corrections, puis enregistrez la version finale."], reuse: "\u00C0 r\u00E9utiliser pour chaque [rapport, suivi ou pr\u00E9sentation]." } },
+  web: { en: { purpose: "Research a market, competitor or supplier and get an answer with sources.", steps: ["State the question: [question].", "Ask for sources and the date of each.", "Open the key sources and confirm them.", "Ask for a one-page summary with the sources listed."], reuse: "Repeat for each new [supplier or competitor]." },
+    fr: { purpose: "Rechercher un march\u00E9, un concurrent ou un fournisseur et obtenir une r\u00E9ponse avec sources.", steps: ["\u00C9noncez la question : [question].", "Demandez les sources et la date de chacune.", "Ouvrez les sources cl\u00E9s et confirmez-les.", "Demandez un r\u00E9sum\u00E9 d'une page avec les sources list\u00E9es."], reuse: "\u00C0 r\u00E9p\u00E9ter pour chaque nouveau [fournisseur ou concurrent]." } }
+};
 function fxDocBuild(kind, lang) {
   const f = S.feasSaved, caps = loadCaps(), tool = f && caps.tools.find(x => x.id === f.tool);
   if (!tool) return null;
@@ -217,45 +230,4 @@ async function wlBulkContacted(rows) {
   Store.all().forEach(raw => { const c = cleanSession(raw); if (!c.rec || !c.rec.lead || c.rec.lead.status !== "waiting") return; const ct = c.rec.lead.contact.toLowerCase(); if (emails.some(e => e && ct.includes(e))) { c.rec.lead.status = "contacted"; c.rec.updated = Date.now(); if (Store.upsert(c.rec)) { Cloud.push(c.rec); moved++; } } });
   S.cap.wlMsg = ok + " marked contacted" + (ok < rows.length ? " (" + (rows.length - ok) + " failed, try again)" : "") + (moved ? ". " + moved + " lead" + (moved === 1 ? "" : "s") + " moved to Invited to call." : ".");
   render();
-}
-async function wlDelete(x) {
-  if (!confirm("Delete this entry permanently? Use this only for test entries. For real people, use Archive.\n\n" + x.name + (x.organization ? " (" + x.organization + ")" : ""))) return;
-  const r = await sbReq("DELETE", "waitlist_requests?id=eq." + encodeURIComponent(x.id), null, "return=minimal");
-  if (r.ok) { S.cap.wl = (S.cap.wl || []).filter(y => y.id !== x.id); S.cap.wlMsg = "Entry deleted."; } else S.cap.wlMsg = "Not deleted. " + capErr(r);
-  render();
-}
-function wlToLead(x) {
-  const brand = x.site === "seniors" ? "seniors" : "business";
-  const rec = { id: newId(), brand, sel: [BASE[brand]], typeId: BASE[brand], lang: x.language === "fr" ? "fr" : "en", name: (x.organization || x.name).slice(0, 80), created: Date.now(), updated: Date.now(), step: 0, answers: {}, pastes: {}, results: {}, feas: null,
-    lead: { status: "new", contact: [x.organization ? x.name : "", x.email, x.phone].filter(Boolean).join(" · ").slice(0, 120), follow: "", note: ("From the waitlist" + (x.services && x.services.length ? ". Interested in: " + x.services.join(", ") : "") + ".").slice(0, 500) } };
-  if (Store.upsert(rec)) { Cloud.push(rec); S.cap.wlMsg = "Lead created for " + rec.name + ". Find it under Leads."; wlSet(x.id, "contacted"); } else { S.cap.wlMsg = "Could not save the lead on this device."; render(); }
-}
-/* Search + "date captured" filter for the Leads, Inquiries and Waitlist lists. Cards are built once; typing only shows or hides them,
-   so the keyboard stays open. Returns {bar, box}. match(item) is also kept in S.sfMatch[key] (used by "Copy these emails"). */
-function searchable(key, list, cards, textOf, tsOf, siteOf, noun) {
-  const f = S.sf || (S.sf = {}), st = f[key] || (f[key] = { q: "", range: "all", from: "", to: "", sort: "default", site: "all" });
-  const day = 86400000, d0 = new Date(); d0.setHours(0, 0, 0, 0); const s0 = d0.getTime();
-  const span = () => st.range === "today" ? [s0, Infinity] : st.range === "7" ? [s0 - 6 * day, Infinity] : st.range === "30" ? [s0 - 29 * day, Infinity]
-    : st.range === "custom" ? [st.from ? new Date(st.from + "T00:00:00").getTime() : 0, st.to ? new Date(st.to + "T23:59:59.999").getTime() : Infinity] : [0, Infinity];
-  const match = x => { const [a, b] = span(), t = tsOf(x) || 0, q = st.q.trim().toLowerCase(); return (!q || String(textOf(x) || "").toLowerCase().includes(q)) && (st.site === "all" || siteOf(x) === st.site) && (st.range === "all" || (t >= a && t <= b)); };
-  (S.sfMatch || (S.sfMatch = {}))[key] = match;
-  const none = el("p", { class: "muted", style: "display:none" }, "No matches. Clear the search or widen the dates."), count = el("p", { style: "margin:4px 0 10px;font-size:19px;font-weight:700;color:var(--navy)", role: "status" });
-  const wrap = el("div"), order = list.map((x, i) => i);
-  const place = () => { const idx = order.slice(); if (st.sort !== "default") idx.sort((a, b) => (st.sort === "new" ? 1 : -1) * ((tsOf(list[b]) || 0) - (tsOf(list[a]) || 0)) || a - b);
-    idx.forEach(i => wrap.append(cards[i])); wrap.append(none); };
-  const apply = () => { let n = 0; list.forEach((x, i) => { const ok = match(x); cards[i].style.display = ok ? "" : "none"; if (ok) n++; });
-    none.style.display = list.length && !n ? "" : "none"; place(); count.textContent = n + " " + (n === 1 ? noun[0] : noun[1]) + (n === list.length ? "" : " (of " + list.length + " in this view)"); };
-  const q = el("input", { type: "search", placeholder: "Search name, email, phone, notes", "aria-label": "Search", value: st.q, style: "margin-bottom:8px", oninput: e => { st.q = e.target.value; apply(); } });
-  const seg = el("div", { class: "seg dark", role: "group", "aria-label": "Date captured", style: "margin:0 0 8px;flex-wrap:wrap" },
-    [["all", "Any date"], ["today", "Today"], ["7", "7 days"], ["30", "30 days"], ["custom", "Custom"]].map(([k, n]) => el("button", { "aria-pressed": String(st.range === k), onclick: () => { st.range = k; render(); } }, n)));
-  const cnt = k => k === "all" ? list.length : list.filter(x => siteOf(x) === k).length;
-  const siteSeg = el("div", { class: "seg dark", role: "group", "aria-label": "Filter by business", style: "margin:0 0 8px;flex-wrap:wrap" },
-    [["all", "Both"], ["seniors", "Seniors"], ["business", "Business"]].map(([k, n]) => el("button", { "aria-pressed": String(st.site === k), onclick: () => { st.site = k; render(); } }, n + " (" + cnt(k) + ")")));
-  const sortSeg = el("div", { class: "seg dark", role: "group", "aria-label": "Sort by date captured", style: "margin:0 0 8px;flex-wrap:wrap" },
-    [["default", "Default order"], ["new", "Newest first"], ["old", "Oldest first"]].map(([k, n]) => el("button", { "aria-pressed": String(st.sort === k), onclick: () => { st.sort = k; render(); } }, n)));
-  const custom = st.range === "custom" ? el("div", { class: "row2", style: "margin-bottom:8px" },
-    el("label", null, el("span", { class: "muted", style: "display:block" }, "From"), el("input", { type: "date", value: st.from, "aria-label": "Captured from", onchange: e => { st.from = e.target.value; apply(); } })),
-    el("label", null, el("span", { class: "muted", style: "display:block" }, "To"), el("input", { type: "date", value: st.to, "aria-label": "Captured to", onchange: e => { st.to = e.target.value; apply(); } }))) : null;
-  apply();
-  return { bar: list.length ? [q, siteSeg, el("p", { class: "muted", style: "margin:0 0 4px;font-size:13px" }, "Date captured"), seg, custom, el("p", { class: "muted", style: "margin:0 0 4px;font-size:13px" }, "Sort by date captured"), sortSeg, count] : null, box: wrap };
 }

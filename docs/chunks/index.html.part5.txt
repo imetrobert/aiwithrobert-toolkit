@@ -1,6 +1,7 @@
-[index.html lines 764-1078; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 763-1114; generated piece: copy FIND text from here; the change file names index.html]
+    sessionsTitle: "Séances enregistrées", noSessions: "Aucune séance enregistrée. Les séances s'enregistrent automatiquement sur cet appareil pendant que vous travaillez.", open: "Ouvrir", exportOne: "Exporter", deleteOne: "Supprimer",
     confirmDelete1: "Supprimer cette séance enregistrée? Cette action est irréversible.", exportAll: "Exporter une sauvegarde de toutes les séances", deleteAll: "Supprimer toutes les données de cet appareil",
-    confirmDeleteAll: "Supprimer TOUTES les séances enregistrées sur cet appareil? Exportez d'abord une sauvegarde au besoin. Cette action est irréversible.", deletedAll: "Toutes les séances enregistrées ont été supprimées.",
+    confirmDeleteAll: "Supprimer TOUTES vos séances enregistrées sur cet appareil et dans votre compte infonuagique? Les séances créées dans un autre compte restent. Exportez d'abord une sauvegarde au besoin. Cette action est irréversible.", deletedAll: "Vos séances enregistrées ont été supprimées. Les séances créées dans un autre compte restent.",
     importedN: "Importées : %s. Ignorées (copie plus récente déjà présente) : %s.", downloaded: "Fichier téléchargé.", saveErr: "Impossible d'enregistrer sur cet appareil (stockage plein ou bloqué). Exportez une sauvegarde maintenant.",
     localNote: "Enregistré uniquement sur cet appareil, non chiffré. Les sauvegardes et exports contiennent tout ce que vous avez saisi : traitez-les comme confidentiels. iOS peut effacer les données d'une application web après une longue inutilisation.",
     b_obj: "n'est pas un objet.", b_format: "Ce n'est pas un fichier de sauvegarde de la boîte à outils (format exporté par cette application attendu).", b_big: "Ce fichier est trop volumineux pour être une sauvegarde.",
@@ -179,6 +180,8 @@ const Auth = {
   load() { try { return JSON.parse(localStorage.getItem(AUTH.storageKey) || "null"); } catch (e) { return null; } },
   save(v) { try { localStorage.setItem(AUTH.storageKey, JSON.stringify(v)); } catch (e) {} },
   clear() { try { localStorage.removeItem(AUTH.storageKey); } catch (e) {} },
+  /* The signed-in account's id, read from the token itself (no extra request). Empty when signed out. */
+  uid() { const a = Auth.load(); if (!a || !a.access) return ""; try { return JSON.parse(atob(a.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""; } catch (e) { return ""; } },
   async api(path, body, token) {
     const c = new AbortController(), to = setTimeout(() => c.abort(), 12000);
     try {
@@ -260,12 +263,30 @@ function loginScreen() {
 
 /* ---- Saved sessions (localStorage, this device only) ---------------------- */
 /* ---- Cloud copy of saved sessions (table public.toolkit_sessions, see migration/toolkit_sessions.sql) ---- */
+/* test:cloud-plan start */
+/* Two accounts share one pipeline (2027-01-02): whoever holds the toolkit app_admin role reads every session in the
+   project, and may edit another account's session in place. A session carries its owner, so a save is routed to the row
+   that owns it: our own rows go through the upsert (user_id = the signed-in account), another account's row is updated
+   where it lives, never copied under our own id. */
+function cloudWritePlan(rows, myUid) {
+  const mine = [], other = [];
+  for (const x of rows || []) { if (x && x.owner && myUid && x.owner !== myUid) other.push(x); else if (x) mine.push(x); }
+  return { mine, other };
+}
+/* The newest copy of each session in a batch, by session id. Two accounts can hold the same session id, and the same
+   person's session saved under both accounts is exactly that: one entry, the newest. */
+function newestPerId(recs) {
+  const best = {};
+  for (const r of recs || []) { if (!r || !r.id) continue; if (!best[r.id] || (r.updated || 0) > (best[r.id].updated || 0)) best[r.id] = r; }
+  return best;
+}
+/* test:cloud-plan end */
 const Cloud = {
   started: false, queue: {}, timer: null, busy: false,
   async tok() {
     let a = Auth.load(); if (!a) return null;
     if (a.expires < Date.now() + 60000) { if ((await Auth.verify()) !== "ok") return null; a = Auth.load(); }
-    let uid = ""; try { uid = JSON.parse(atob(a.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""; } catch (e) {}
+    const uid = Auth.uid();
     return uid ? { access: a.access, uid } : null;
   },
   async req(method, path, body, prefer) {
@@ -283,28 +304,44 @@ const Cloud = {
   push(rec) { if (S.auth.status !== "in") return; Cloud.queue[rec.id] = rec; clearTimeout(Cloud.timer); Cloud.timer = setTimeout(Cloud.flush, 2500); },
   async flush() {
     const rows = Object.values(Cloud.queue); Cloud.queue = {}; if (!rows.length) return;
+    const k = await Cloud.tok();
+    if (!k) { rows.forEach(x => { Cloud.queue[x.id] = x; }); return; }
+    const plan = cloudWritePlan(rows, k.uid);
     try {
-      const r = await Cloud.req("POST", "?on_conflict=user_id,id", rows.map(x => ({ id: x.id, data: x, updated_at: new Date(x.updated || Date.now()).toISOString() })), "resolution=merge-duplicates,return=minimal");
-      if (r.ok) Cloud.set("ok"); else { Cloud.fail(r); rows.forEach(x => { Cloud.queue[x.id] = x; }); }
+      let bad = null;
+      if (plan.mine.length) {
+        const r = await Cloud.req("POST", "?on_conflict=user_id,id", plan.mine.map(x => ({ id: x.id, data: x, updated_at: new Date(x.updated || Date.now()).toISOString() })), "resolution=merge-duplicates,return=minimal");
+        if (!r.ok) bad = r;
+      }
+      for (const x of plan.other) {
+        const r = await Cloud.req("PATCH", "?user_id=eq." + encodeURIComponent(x.owner) + "&id=eq." + encodeURIComponent(x.id), { data: x, updated_at: new Date(x.updated || Date.now()).toISOString() }, "return=minimal");
+        if (!r.ok) bad = r;
+      }
+      if (!bad) Cloud.set("ok"); else { Cloud.fail(bad); rows.forEach(x => { Cloud.queue[x.id] = x; }); }
     } catch (e) { Cloud.set("offline"); rows.forEach(x => { Cloud.queue[x.id] = x; }); }
     if (["home", "sessions"].includes(S.screen)) render();
   },
-  async remove(id) { if (S.auth.status !== "in") return; delete Cloud.queue[id]; try { const r = await Cloud.req("DELETE", "?user_id=eq.{uid}&id=eq." + encodeURIComponent(id)); if (!r.ok) Cloud.fail(r); } catch (e) { Cloud.set("offline"); } },
+  async remove(id, owner) { if (S.auth.status !== "in") return; delete Cloud.queue[id]; try { const r = await Cloud.req("DELETE", "?user_id=eq." + (owner ? encodeURIComponent(owner) : "{uid}") + "&id=eq." + encodeURIComponent(id)); if (!r.ok) Cloud.fail(r); } catch (e) { Cloud.set("offline"); } },
   async removeAll() { if (S.auth.status !== "in") return; Cloud.queue = {}; try { const r = await Cloud.req("DELETE", "?user_id=eq.{uid}"); if (!r.ok) Cloud.fail(r); else Cloud.set("ok"); } catch (e) { Cloud.set("offline"); } },
   /* Two-way merge: newest copy of each session wins. Everything from the cloud is validated like a backup file. */
   async sync() {
     if (Cloud.busy || S.auth.status !== "in") return; Cloud.busy = true; Cloud.set("syncing"); if (["home", "sessions"].includes(S.screen)) render();
     try {
-      const r = await Cloud.req("GET", "?select=id,data,updated_at&user_id=eq.{uid}&order=updated_at.desc&limit=" + LIMITS.sessions);
+      /* No user_id filter: the table's policy returns the account's own rows, and every row in the project for an
+         app_admin. That is the shared view: both accounts work on one pipeline. */
+      const r = await Cloud.req("GET", "?select=id,user_id,data,updated_at&order=updated_at.desc&limit=" + LIMITS.sessions);
       if (!r.ok || !Array.isArray(r.json)) { Cloud.fail(r); return; }
-      const local = Store.all(), byId = {}; local.forEach(x => { byId[x.id] = x; });
-      const cloud = {}, merged = local.slice(); let pulled = 0;
+      const got = [];
       for (const row of r.json) {
-        const c = cleanSession(row && row.data); if (c.error) continue;
-        cloud[c.rec.id] = c.rec;
-        const mine = byId[c.rec.id];
-        if (!mine) { merged.push(c.rec); pulled++; if (c.rec.lead && !c.rec.lead.archived) { const u = unseenLeads(); u.push(c.rec.id); unseenLeadsSet(u); } }
-        else if (c.rec.updated > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = c.rec; pulled++; }
+        const c = cleanSession(Object.assign({}, row && row.data, { owner: (row && row.user_id) || "", ownerMail: row && row.data && row.data.ownerMail })); if (c.error) continue;
+        got.push(c.rec);
+      }
+      const cloud = newestPerId(got), local = Store.all(), byId = {}; local.forEach(x => { byId[x.id] = x; });
+      const merged = local.slice(); let pulled = 0;
+      for (const id in cloud) {
+        const rec = cloud[id], mine = byId[id];
+        if (!mine) { merged.push(rec); pulled++; if (rec.lead && !rec.lead.archived) { const u = unseenLeads(); u.push(rec.id); unseenLeadsSet(u); } }
+        else if ((rec.updated || 0) > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = rec; pulled++; }
       }
       if (pulled && !Store.write(merged)) { Cloud.set("error", "storage"); return; }
       Store.all().forEach(x => { if (!cloud[x.id] || (x.updated || 0) > cloud[x.id].updated) Cloud.queue[x.id] = x; });

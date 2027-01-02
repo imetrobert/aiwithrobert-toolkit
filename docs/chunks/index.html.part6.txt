@@ -1,4 +1,4 @@
-[index.html lines 1079-1256; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 1115-1294; generated piece: copy FIND text from here; the change file names index.html]
 function cloudLine() {
   const c = S.cloud || { status: "idle" };
   const txt = { idle: "Cloud sync: waiting", syncing: "Cloud sync: syncing...", ok: "Cloud sync: saved to your private account" + (c.at ? " (" + new Date(c.at).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" }) + ")" : ""),
@@ -17,7 +17,7 @@ const Store = {
   all() { try { const a = JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } },
   write(a) { try { localStorage.setItem(STORE_KEY, JSON.stringify(a)); S.saveErr = false; return true; } catch (e) { S.saveErr = true; return false; } },
   upsert(rec) { const a = Store.all().filter(x => x.id !== rec.id); a.push(rec); return Store.write(a); },
-  remove(id) { Store.write(Store.all().filter(x => x.id !== id)); Cloud.remove(id); },
+  remove(id) { const r = Store.all().find(x => x.id === id); Store.write(Store.all().filter(x => x.id !== id)); Cloud.remove(id, r && r.owner); },
   clear() { try { localStorage.removeItem(STORE_KEY); } catch (e) {} S.saveErr = false; Cloud.removeAll(); }
 };
 let lastSaved = "";
@@ -26,7 +26,9 @@ function persist() {
   if (!S.sid || S.auth.status !== "in" || !["intake", "hub", "composer", "import", "edit", "feas"].includes(S.screen)) return;
   syncCur();
   if (!Object.keys(S.answers).length && !Object.keys(S.results).length && !Object.keys(S.pastes).length && !S.feasSaved && !S.lead) return;
-  const rec = { id: S.sid, brand: S.brand, sel: S.sel.slice(), typeId: S.typeId, lang: S.lang, name: S.name || "", created: S.created || Date.now(), updated: Date.now(), step: S.step, answers: S.answers, pastes: S.pastes, results: S.results, feas: S.feasSaved || null, lead: S.lead || null };
+  /* A session created in the other account keeps its owner, so a save lands on that row instead of making a second copy. */
+  const prev = Store.all().find(x => x.id === S.sid) || null;
+  const rec = { id: S.sid, owner: prev ? prev.owner || "" : "", ownerMail: prev ? prev.ownerMail || "" : (S.auth.email || ""), brand: S.brand, sel: S.sel.slice(), typeId: S.typeId, lang: S.lang, name: S.name || "", created: S.created || Date.now(), updated: Date.now(), step: S.step, answers: S.answers, pastes: S.pastes, results: S.results, feas: S.feasSaved || null, lead: S.lead || null };
   const sig = JSON.stringify(Object.assign({}, rec, { updated: 0 }));
   if (sig === lastSaved) return;
   if (Store.upsert(rec)) { lastSaved = sig; Cloud.push(rec); }
@@ -175,5 +177,5 @@ function cleanSession(raw) {
     if (isStr(rp[id]) && rp[id]) pastes[id] = rp[id].slice(0, LIMITS.bytes);
   }
   const step = Number.isInteger(raw.step) ? Math.min(Math.max(raw.step, 0), base.questions.length - 1) : 0, num = v => Number.isFinite(v) ? v : Date.now();
-  return { rec: { id: raw.id, brand, sel, typeId, lang: raw.lang, name: isStr(raw.name) ? raw.name.trim().slice(0, 80) : "", created: num(raw.created), updated: num(raw.updated), step, answers, pastes, results, feas: cleanFeas(raw.feas), lead: cleanLead(raw.lead) } };
+  return { rec: { id: raw.id, owner: isStr(raw.owner) ? raw.owner.slice(0, 64) : "", ownerMail: isStr(raw.ownerMail) ? raw.ownerMail.trim().slice(0, 120) : "", brand, sel, typeId, lang: raw.lang, name: isStr(raw.name) ? raw.name.trim().slice(0, 80) : "", created: num(raw.created), updated: num(raw.updated), step, answers, pastes, results, feas: cleanFeas(raw.feas), lead: cleanLead(raw.lead) } };
 }

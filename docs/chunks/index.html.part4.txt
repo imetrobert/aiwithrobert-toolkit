@@ -1,4 +1,4 @@
-[index.html lines 496-763; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 496-762; generated piece: copy FIND text from here; the change file names index.html]
 const visibleQs = (brand, sel) => OUTPUT_TYPES[BASE[brand]].questions.filter(q => !q.when || sel.some(id => q.when.includes(OUTPUT_TYPES[id].art)));
 /* ---- Free AI tool recommender (edit TOOLS when free plans change; last reviewed November 2026) ---- */
 const TOOLS = {
@@ -207,7 +207,7 @@ const UI = {
     a_error: "Could not reach the sign-in service. Try again.",
     sessionsTitle: "Saved sessions", noSessions: "Nothing saved yet. Your work saves automatically, and the Save button on each material saves it to your library.", open: "Open", exportOne: "Export", deleteOne: "Delete",
     confirmDelete1: "Delete this saved session from this device and your cloud account? This cannot be undone.", exportAll: "Export backup of all sessions", deleteAll: "Delete all saved sessions",
-    confirmDeleteAll: "Delete ALL saved sessions on this device AND in your cloud account? Export a backup first if you need one. This cannot be undone.", deletedAll: "All saved sessions were deleted.",
+    confirmDeleteAll: "Delete ALL of your own saved sessions on this device AND in your cloud account? Sessions created in another account stay. Export a backup first if you need one. This cannot be undone.", deletedAll: "Your saved sessions were deleted. Sessions created in another account stay.",
     importedN: "Imported: %s. Skipped (already have a newer copy): %s.", downloaded: "File downloaded.", saveErr: "Could not save to this device (storage full or blocked). Export a backup now.",
     localNote: "Saved on this device and in your private cloud account. Use Reuse inputs to start a new session from an earlier one. Backups and exports contain whatever you typed - handle them as confidential.",
     b_obj: "is not an object.", b_format: "This is not a toolkit backup file (expected the backup format this app exports).", b_big: "That file is too large to be a backup.",
@@ -266,4 +266,3 @@ const UI = {
     a_wrong: "Courriel ou mot de passe incorrect.", a_noaccess: "Ce compte n'a pas accès à la boîte à outils. Demandez l'accès sur la page d'accès.",
     a_offline: "Aucune connexion Internet. Cet outil doit être en ligne pour s'ouvrir.", checking: "Vérification de l'accès...", a_revoked: "Votre session a pris fin. Veuillez vous reconnecter.",
     a_error: "Impossible de joindre le service de connexion. Réessayez.",
-    sessionsTitle: "Séances enregistrées", noSessions: "Aucune séance enregistrée. Les séances s'enregistrent automatiquement sur cet appareil pendant que vous travaillez.", open: "Ouvrir", exportOne: "Exporter", deleteOne: "Supprimer",

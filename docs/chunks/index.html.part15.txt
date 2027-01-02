@@ -1,4 +1,171 @@
-[index.html lines 2926-3081; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2804-2981; generated piece: copy FIND text from here; the change file names index.html]
+function talksState() { return S.talks || (S.talks = { status: "idle", rows: [], msg: "", edit: null, qr: {}, png: {} }); }
+async function talkLoad() {
+  const T = talksState(); if (S.auth.status !== "in" || T.status === "loading") return; T.status = "loading";
+  const r = await sbReq("GET", "toolkit_talks?select=id,data,updated_at&order=updated_at.desc&limit=300");
+  if (r.ok && Array.isArray(r.json)) { T.rows = r.json.map(x => ({ id: x.id, d: cleanTalk(x.data) })); T.status = "ok"; T.msg = ""; }
+  else { T.status = "error"; T.msg = r.status === 404 || (r.json && /does not exist|schema cache|PGRST20/i.test(JSON.stringify(r.json))) ? "Run migration/toolkit_talks.sql in Supabase first." : capErr(r); }
+  if (["talks", "home"].includes(S.screen)) render();
+}
+async function talkSave(id, d) {
+  const T = talksState(), clean = cleanTalk(d); if (!clean.title && !clean.org) { T.msg = "Give the talk a title or the organizer's name."; render(); return false; }
+  if (!clean.slug) clean.slug = talkSlug(clean, T.rows.filter(x => x.id !== id).map(x => x.d.slug));
+  const r = id ? await sbReq("PATCH", "toolkit_talks?id=eq." + encodeURIComponent(id), { data: clean, updated_at: new Date().toISOString() }, "return=representation")
+    : await sbReq("POST", "toolkit_talks", { data: clean }, "return=representation");
+  if (!(r.ok && Array.isArray(r.json) && r.json[0])) { T.msg = "Not saved. " + capErr(r); render(); return false; }
+  const row = { id: r.json[0].id, d: clean }, i = T.rows.findIndex(x => x.id === row.id); if (i >= 0) T.rows[i] = row; else T.rows.unshift(row);
+  T.msg = ""; T.edit = null; render(); return true;
+}
+async function talkDelete(row) {
+  const r = await sbReq("DELETE", "toolkit_talks?id=eq." + encodeURIComponent(row.id)), T = talksState();
+  if (r.ok) { T.rows = T.rows.filter(x => x.id !== row.id); T.msg = ""; } else T.msg = "Not deleted. " + capErr(r); render();
+}
+/* Website checks and contact messages that came in through this talk's QR code, and how far they got in the pipeline. */
+function talkResults(d) {
+  const src = "qr/talk-" + d.slug, rows = (S.cap.inq || []).filter(x => x.site === d.site && x.extra && String(x.extra.source || "").toLowerCase() === src), recs = Store.all();
+  let booked = 0, won = 0;
+  rows.forEach(x => { const id = (d.site === "business" && x.extra.kind === "feasibility" ? "wf-" : "iq-") + String(x.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60), r = recs.find(r => r.id === id), stt = r && r.lead ? r.lead.status : "";
+    if (["booked", "proposal", "won", "after"].includes(stt)) booked++; if (stt === "won" || stt === "after") won++; });
+  return { n: rows.length, booked, won };
+}
+const TALK_MAIL = {
+  thanks: { en: { subj: "Thank you for having me", body: "Hi {name},\n\nThank you for inviting me to speak{about}. It was a pleasure, and I enjoyed the questions. If anyone in your group has questions afterwards, they are welcome to contact me.\n\nIf you are planning future events, I would be glad to come back." },
+    fr: { subj: "Merci de m'avoir accueilli", body: "Bonjour {name},\n\nMerci de m'avoir invité à parler{about}. Ce fut un plaisir, et j'ai apprécié les questions. Si quelqu'un de votre groupe a des questions par la suite, il est le bienvenu pour me contacter.\n\nSi vous planifiez d'autres événements, je serais heureux de revenir." } },
+  testimonial: { en: { subj: "Could you share a few words about the talk?", body: "Hi {name},\n\nIf the talk was useful for your group, would you be willing to reply with two or three sentences I could share on my website? I will only use it with your written OK. Please also tell me whether I may use your name and organization, or keep it anonymous.\n\nThank you again." },
+    fr: { subj: "Pourriez-vous partager quelques mots sur la conférence?", body: "Bonjour {name},\n\nSi la conférence a été utile pour votre groupe, accepteriez-vous de répondre par deux ou trois phrases que je pourrais partager sur mon site? Je ne les utiliserai qu'avec votre accord écrit. Dites-moi aussi si je peux utiliser votre nom et votre organisation, ou les garder anonymes.\n\nMerci encore." } }
+};
+function talkMail(kind, d, row) {
+  const c = d.contact || "", email = (c.match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0], who = c.split("·")[0].trim(), person = /@/.test(who) || !who ? "" : who, m = TALK_MAIL[kind][d.lang === "fr" ? "fr" : "en"];
+  const about = d.title ? (d.lang === "fr" ? " sur « " + d.title + " »" : " on “" + d.title + "”") : "", sig = d.site === "business" ? (d.lang === "fr" ? "AI with Robert pour entreprises" : "AI with Robert for Business") : (d.lang === "fr" ? "AI with Robert pour aînés" : "AI with Robert for Seniors");
+  return "From: " + mailFrom(d.site) + "\nTo: " + email + "\nSubject: " + m.subj + "\n\n" + m.body.replace("{name}", firstName(person) || (d.lang === "fr" ? "" : "there")).replace("{about}", about).replace("Bonjour ,", "Bonjour,") + (kind === "testimonial" && d.site === "seniors" ? "\n\n" + (d.lang === "fr" ? "Si vous avez une minute, un court avis Google aide d'autres aînés à trouver une aide de confiance : " : "If you also have a minute, a short Google review helps other seniors find help they can trust: ") + REVIEW_URL : "") + "\n\nRobert Simon\n" + sig + "\n514-250-8491";
+}
+function talksScreen() {
+  const T = talksState(), today = todayStr(), say = m => { T.msg = m; render(); };
+  const fmt = n => "$" + Math.round(n).toLocaleString("en-CA");
+  const all = T.rows.slice(), open = d => ["idea", "pitched", "confirmed"].includes(d.status);
+  const up = all.filter(r => open(r.d)).sort((a, b) => ((a.d.date || "9999") < (b.d.date || "9999") ? -1 : 1)), past = all.filter(r => !open(r.d)).sort((a, b) => ((a.d.date || "") < (b.d.date || "") ? 1 : -1));
+  const booked = all.filter(r => ["confirmed", "delivered", "followed"].includes(r.d.status)), fees = booked.reduce((a, r) => a + r.d.fee, 0);
+  const blank = () => ({ id: null, d: cleanTalk({ site: "seniors", lang: "en", status: "idea" }) });
+  const form = () => {
+    const E = T.edit, d = E.d, inp = (label, key, attrs) => el("label", { class: "muted", style: "display:block;margin:8px 0 2px" }, label,
+      el("input", Object.assign({ type: "text", value: d[key] == null ? "" : d[key], style: "display:block;width:100%;margin-top:2px", onchange: e => { d[key] = e.target.value; } }, attrs || {})));
+    const sel = (label, key, opts) => el("label", { class: "muted", style: "display:block;margin:8px 0 2px" }, label,
+      el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { d[key] = e.target.value; } }, opts.map(([v, n]) => el("option", Object.assign({ value: v }, d[key] === v ? { selected: "" } : {}), n))));
+    return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, E.id ? "Edit talk" : "New talk"),
+      inp("Talk title", "title", { maxlength: "100", placeholder: "For example: AI basics for seniors" }), inp("Organizer (library, club, company)", "org", { maxlength: "100" }),
+      inp("Contact (name · email · phone)", "contact", { maxlength: "160" }), inp("Date", "date", { type: "date" }), inp("Place", "place", { maxlength: "120" }),
+      inp("Expected audience (people)", "size", { type: "number", inputmode: "numeric", min: "0" }), inp("Fee (CAD, leave 0 if none)", "fee", { type: "number", inputmode: "decimal", min: "0" }),
+      sel("Audience", "site", [["seniors", "Seniors"], ["business", "Business"]]), sel("Language", "lang", [["en", "English"], ["fr", "Français"]]), sel("Status", "status", TALK_ST),
+      el("label", { class: "muted", style: "display:block;margin:8px 0 2px" }, "Notes", el("textarea", { rows: "3", maxlength: "1500", style: "display:block;width:100%;margin-top:2px", onchange: e => { d.note = e.target.value; } }, d.note)),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" },
+        el("button", { class: "btn sm primary", onclick: () => talkSave(E.id, d) }, "Save talk"), el("button", { class: "btn sm", onclick: () => { T.edit = null; T.msg = ""; render(); } }, "Cancel")));
+  };
+  const card = r => {
+    const d = r.d, res = d.slug ? talkResults(d) : { n: 0, booked: 0, won: 0 }, url = d.slug ? talkUrl(d) : "", isPast = d.date && d.date < today && open(d);
+    const qrBox = () => {
+      const box = el("div", { style: "margin-top:8px" }), svg = el("div", { style: "max-width:240px;margin:0 auto" });
+      svg.innerHTML = talkQr(url).createSvgTag({ cellSize: 5, margin: 10, scalable: true });
+      box.append(svg, el("p", { class: "muted", style: "word-break:break-all;font-size:13px;margin:8px 0" }, url),
+        el("button", { class: "btn sm", onclick: async () => { say((await copyText(url)) ? "Link copied." : "Could not copy."); } }, "Copy link"),
+        el("button", { class: "btn sm primary", onclick: () => { T.png[r.id] = talkPng(d, url); render(); } }, "Make QR picture"), el("button", { class: "btn sm primary", onclick: () => openFlyer(r) }, "Make a flyer (PDF)"));
+      if (T.png[r.id]) box.append(el("img", { src: T.png[r.id], alt: "QR code picture", style: "display:block;max-width:100%;margin:10px auto;border:1px solid #d9dee5" }), el("p", { class: "muted", style: "font-size:13px;margin:0" }, "Press and hold the picture to save it or share it, then print it on your slides or handout."));
+      return box;
+    };
+    return el("div", { class: "card", style: "border-left:8px solid " + brandFor(d.site).colors.blue },
+      el("p", { style: "margin:0;font-weight:700;color:var(--navy)" }, d.title || d.org, isPast ? el("span", { class: "pill", style: "margin-left:8px" }, "Date passed") : null),
+      el("p", { class: "muted", style: "margin:2px 0 6px" }, [d.org && d.title ? d.org : "", d.date ? fmtDay(Date.parse(d.date + "T12:00:00")) : "No date yet", d.place, d.size ? d.size + " people" : "", d.fee ? fmt(d.fee) : "", brandFor(d.site).name + " (" + d.lang.toUpperCase() + ")"].filter(Boolean).join(" · ")),
+      el("select", { "aria-label": "Status", style: "margin:0 0 6px", onchange: e => talkSave(r.id, Object.assign({}, d, { status: e.target.value })) }, TALK_ST.map(([v, n]) => el("option", Object.assign({ value: v }, d.status === v ? { selected: "" } : {}), n))),
+      d.note ? el("p", { style: "margin:4px 0;white-space:pre-wrap" }, d.note) : null,
+      d.status === "delivered" ? el("div", { class: "pnext" }, el("div", { style: "font-weight:700;color:var(--navy)" }, "Next step"), el("div", { style: "margin:2px 0 8px" }, "Thank the organizer, then ask for a testimonial. Copy each email and paste it into your email agent."),
+        el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+          el("button", { class: "btn sm primary", onclick: async () => say(/@/.test(d.contact) ? ((await copyText(talkMail("thanks", d, r))) ? "Thank-you email copied." : "Could not copy.") : "Add the organizer's email under Edit first.") }, "Copy thank-you email"),
+          el("button", { class: "btn sm primary", onclick: async () => say(/@/.test(d.contact) ? ((await copyText(talkMail("testimonial", d, r))) ? "Testimonial request copied." : "Could not copy.") : "Add the organizer's email under Edit first.") }, "Copy testimonial request"),
+          el("button", { class: "btn sm", onclick: () => talkSave(r.id, Object.assign({}, d, { status: "followed" })) }, "Mark follow-up done"))) : null,
+      d.slug ? el("p", { class: "muted", style: "margin:6px 0" }, "From this QR: " + res.n + " website message" + (res.n === 1 ? "" : "s") + (res.booked ? ", " + res.booked + " booked or further" : "") + (res.won ? ", " + res.won + " won" : "") + ". Visits to the page by campaign talk-" + d.slug + " are in Google Analytics.") : null,
+      d.slug ? el("details", { style: "margin-top:6px", open: T.qr[r.id] ? "" : null, ontoggle: e => { T.qr[r.id] = e.target.open; } }, el("summary", { style: "font-weight:700;cursor:pointer;color:var(--navy)" }, "QR code and link for this talk"), qrBox()) : null,
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" },
+        el("button", { class: "btn sm", onclick: () => { T.edit = { id: r.id, d: Object.assign({}, d) }; T.msg = ""; render(); window.scrollTo(0, 0); } }, "Edit"),
+        el("button", { class: "btn sm danger", onclick: () => { if (confirm("Delete this talk? This cannot be undone.")) talkDelete(r); } }, "Delete")));
+  };
+  return shell(el("h1", null, "Speaking engagements"),
+    el("p", { class: "muted" }, "Every talk, workshop or event in one place, from idea to follow-up. Each talk gets its own QR code, so you can see which events bring in leads."),
+    T.status === "error" ? el("div", { class: "note warn", role: "alert" }, T.msg) : T.msg ? el("div", { class: "note", role: "status" }, T.msg) : null,
+    all.length ? el("p", { class: "muted", style: "margin:0 0 8px" }, up.length + " upcoming or in progress, " + booked.length + " booked or done" + (fees ? ", " + fmt(fees) + " in fees" : "") + ".") : null,
+    T.edit ? form() : el("button", { class: "btn primary", disabled: T.status === "error", onclick: () => { T.edit = blank(); T.msg = ""; render(); window.scrollTo(0, 0); } }, "Add a talk"),
+    T.status === "loading" ? el("p", { class: "muted" }, "Loading…") : null,
+    up.length ? el("h2", null, "Upcoming and in progress") : null, ...up.map(card),
+    past.length ? el("h2", null, "Done or declined") : null, ...past.map(card),
+    T.status === "ok" && !all.length ? el("p", { class: "muted" }, "No talks yet. Tap “Add a talk”.") : null);
+}
+/* ---- Testimonial vault (table site_testimonials, migration/site_testimonials.sql). Recipe: docs/common-edits.md "Testimonials". ----
+   Private working copy (reply as received, consent record) + `shown`, the only part the websites can read (via RPC public_testimonials).
+   The database refuses to publish a row without a consent date and approved wording. */
+const TM_CONSENT = [["none", "Not asked yet, or they did not agree"], ["full", "OK with name, role and organization"], ["first", "OK with first name only"], ["anon", "OK anonymously (no name)"]];
+/* A Google review or Google Maps link (https only), shown on the Seniors site as "See this review on Google". */
+const gUrl = v => { try { const u = new URL(String(v || "").trim()); return u.protocol === "https:" && /(^|\.)(google\.com|google\.ca|goo\.gl|g\.page|share\.google)$/.test(u.hostname) && u.href.length <= 300 ? u.href : ""; } catch (e) { return ""; } };
+const cleanTm = d => {
+  d = d && typeof d === "object" ? d : {}; const s = (v, n) => isStr(v) ? v.trim().slice(0, n) : "";
+  return { name: s(d.name, 80), role: s(d.role, 120), org: s(d.org, 120), context: s(d.context, 160), email: s(d.email, 120), lang: d.lang === "fr" ? "fr" : d.lang === "en" ? "en" : "",
+    text: isStr(d.text) ? d.text.slice(0, 1500) : "", approved: s(d.approved, 1200), consent: TM_CONSENT.some(x => x[0] === d.consent) ? d.consent : "none", consent_date: dayOk(d.consent_date),
+    consent_note: s(d.consent_note, 300), review_url: gUrl(d.review_url), alt: s(d.alt, 1200), alt_context: s(d.alt_context, 160), alt_ok: d.alt_ok === true, lead_id: isStr(d.lead_id) && /^[A-Za-z0-9_-]{1,60}$/.test(d.lead_id) ? d.lead_id : "" };
+};
+/* Exactly what visitors will see, from what they agreed to. */
+const tmShown = d => ({ name: d.consent === "full" ? d.name : d.consent === "first" ? firstName(d.name) : "", role: d.consent === "full" ? d.role : "", org: d.consent === "full" ? d.org : "", context: d.context, text: d.approved, review_url: d.review_url, lang: d.lang, text_alt: d.alt_ok && d.alt.length >= 20 ? d.alt : "", context_alt: d.alt_ok && d.alt.length >= 20 ? d.alt_context : "" });
+const tmReady = d => d.consent !== "none" && !!d.consent_date && d.approved.length >= 20 && (d.lang === "en" || d.lang === "fr");
+function tmState() { return S.tm || (S.tm = { status: "idle", rows: [], msg: "", edit: null }); }
+async function tmLoad() {
+  const T = tmState(); if (S.auth.status !== "in" || T.status === "loading") return; T.status = "loading";
+  const r = await sbReq("GET", "site_testimonials?select=id,site,status,data,published_at&order=updated_at.desc&limit=200");
+  if (r.ok && Array.isArray(r.json)) { T.rows = r.json.map(x => ({ id: x.id, site: x.site === "business" ? "business" : "seniors", status: x.status === "published" ? "published" : "draft", d: cleanTm(x.data), at: x.published_at })); T.status = "ok"; T.msg = ""; }
+  else { T.status = "error"; T.msg = r.status === 404 || (r.json && /does not exist|schema cache|PGRST20/i.test(JSON.stringify(r.json))) ? "Run migration/site_testimonials.sql in Supabase first." : capErr(r); }
+  if (["testimonials", "home"].includes(S.screen)) render();
+}
+async function tmSave(id, site, d, status) {
+  const T = tmState(), clean = cleanTm(d), old = T.rows.find(x => x.id === id);
+  if (!clean.text && !clean.approved) { T.msg = "Paste their reply or write the approved wording first."; render(); return false; }
+  if (status === "published" && !tmReady(clean)) { T.msg = "To publish: choose the language the testimonial was written in, choose how they agreed to be credited, enter the date they agreed, and write the approved wording (at least 20 characters)."; render(); return false; }
+  const body = { site, status, data: Object.assign({}, clean, { shown: tmShown(clean) }), updated_at: new Date().toISOString() };
+  if (status === "published") { if (!(old && old.status === "published" && old.at)) body.published_at = new Date().toISOString(); } else body.published_at = null;
+  const r = id ? await sbReq("PATCH", "site_testimonials?id=eq." + encodeURIComponent(id), body, "return=representation") : await sbReq("POST", "site_testimonials", body, "return=representation");
+  if (!(r.ok && Array.isArray(r.json) && r.json[0])) { T.msg = "Not saved. " + (r.json && /consent/i.test(JSON.stringify(r.json)) ? "The database requires consent and approved wording to publish." : capErr(r)); render(); return false; }
+  const row = { id: r.json[0].id, site, status, d: clean, at: r.json[0].published_at }, i = T.rows.findIndex(x => x.id === row.id); if (i >= 0) T.rows[i] = row; else T.rows.unshift(row);
+  T.msg = status === "published" ? "Published. It shows on the website after a page reload." : ""; T.edit = null; render();
+  if (status === "published") tmSyncBox(site, "published"); else if (old && old.status === "published") tmSyncBox(site, "unpublished");
+  return true;
+}
+/* After publishing, unpublishing or editing a live testimonial: explain when the saved copy for search engines refreshes, and how to run it now. */
+const TM_SYNC = { seniors: { repo: "imetrobert/aiwithrobert", name: "Seniors site", min: 17 }, business: { repo: "imetrobert/aiwithrobert-biz", name: "Business site", min: 27 } };
+function nextDailyRun(min) {
+  const n = new Date(), t = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), 9, min, 0));
+  if (t <= n) t.setUTCDate(t.getUTCDate() + 1);
+  return t.toLocaleString("en-CA", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Toronto", timeZoneName: "short" });
+}
+function tmSyncBox(site, action) {
+  const c = TM_SYNC[site] || TM_SYNC.business, url = "https://github.com/" + c.repo + "/actions/workflows/sync-testimonials.yml";
+  const close = () => ov.remove(), p = (t, st) => el("p", { style: "margin:0 0 12px;font-size:16px;line-height:1.5;color:var(--navy)" + (st || "") }, t);
+  const ov = el("div", { class: "modal", role: "dialog", "aria-modal": "true" }, el("div", { class: "mbox" },
+    p(action === "unpublished" ? "Unpublished." : "Saved and live.", ";font-weight:700;font-size:18px"),
+    p(action === "unpublished" ? "Visitors may still see it on the " + c.name + " until the refresh below, because a saved copy of the page holds it." : "Visitors to the " + c.name + " see it right away (after a page reload)."),
+    p("The saved copy that search engines and AI crawlers read refreshes by itself on " + nextDailyRun(c.min) + "."),
+    p("Want it sooner? Tap the button below (GitHub may ask you to sign in), tap \u201CRun workflow\u201D, then the green \u201CRun workflow\u201D button. It takes about a minute."),
+    el("a", { class: "btn primary", href: url, target: "_blank", rel: "noopener", style: "display:block;text-align:center;text-decoration:none" }, "Open GitHub to refresh now"),
+    el("button", { class: "btn link", onclick: close }, "Close")));
+  document.body.append(ov);
+}
+async function tmDelete(row) {
+  const r = await sbReq("DELETE", "site_testimonials?id=eq." + encodeURIComponent(row.id)), T = tmState();
+  if (r.ok) { T.rows = T.rows.filter(x => x.id !== row.id); T.msg = "Deleted."; } else T.msg = "Not deleted. " + capErr(r); render();
+}
+function tmOpen() { const T = tmState(); T.msg = ""; T.edit = null; if (T.status !== "loading") T.status = "idle"; S.screen = "testimonials"; render(); window.scrollTo(0, 0); tmLoad(); }
+/* From a lead: start a new testimonial with the client's details filled in. */
+function tmStart(r) {
+  const T = tmState(), e = ((r.lead && r.lead.contact || "").match(/[^\s·,;]+@[^\s·,;]+\.[^\s·,;]+/) || [""])[0];
+  T.edit = { id: null, site: r.brand, status: "draft", d: cleanTm({ name: refPerson(r), org: r.brand === "business" ? r.name : "", email: e, lang: "", lead_id: r.id }) }; T.msg = ""; S.screen = "testimonials"; render(); window.scrollTo(0, 0); if (T.status === "idle") tmLoad();
+}
+const TM_MAIL = {
+  en: { subj: "Is it OK to share your kind words?", body: "Hi {name},\n\nThank you for your kind words{about}. I would like to share them on my website, exactly as written here:\n\n“{text}”\n\nCould you reply to confirm two things?\n1. You are happy for me to publish this wording.\n2. How you would like to be credited: full name, role and organization / first name only / anonymously.\n\nYou can change your mind at any time by writing to me, and I will remove it." },
+  fr: { subj: "Puis-je partager vos mots gentils?", body: "Bonjour {name},\n\nMerci pour vos mots gentils{about}. J'aimerais les partager sur mon site, exactement comme ci-dessous :\n\n« {text} »\n\nPourriez-vous répondre pour confirmer deux choses?\n1. Vous acceptez que je publie ce texte.\n2. Comment vous souhaitez être cité : nom complet, titre et organisation / prénom seulement / de façon anonyme.\n\nVous pouvez changer d'avis à tout moment en m'écrivant, et je le retirerai." }
+};
 function tmMail(row) {
   const d = row.d, m = TM_MAIL[d.lang === "fr" ? "fr" : "en"], about = d.context ? (d.lang === "fr" ? " (" + d.context + ")" : " (" + d.context + ")") : "";
   const gr = row.site === "seniors" ? "\n\n" + (d.lang === "fr" ? "Si vous avez une minute, un court avis Google aide d'autres aînés à trouver une aide de confiance : " : "If you also have a minute, a short Google review helps other seniors find help they can trust: ") + REVIEW_URL : "";
@@ -10,148 +177,3 @@ function tmScreen() {
   const form = () => {
     const E = T.edit, d = E.d, lab = { class: "muted", style: "display:block;margin:8px 0 2px" };
     const inp = (label, key, attrs) => el("label", lab, label, el("input", Object.assign({ type: "text", value: d[key] || "", style: "display:block;width:100%;margin-top:2px", onchange: e => { d[key] = e.target.value; } }, attrs || {})));
-    const sel = (label, key, opts, fn) => el("label", lab, label, el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { (fn || (v => { d[key] = v; }))(e.target.value); } }, opts.map(([v, n]) => el("option", Object.assign({ value: v }, (fn ? E.site : d[key]) === v ? { selected: "" } : {}), n))));
-    const area = (label, key, rows, max, help) => el("label", lab, label, help ? el("span", { style: "display:block;font-size:13px" }, help) : null, el("textarea", { rows: String(rows), maxlength: String(max), style: "display:block;width:100%;margin-top:2px", onchange: e => { d[key] = e.target.value; } }, d[key] || ""));
-    const keep = E.status === "published" ? "published" : "draft";
-    return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, E.id ? "Edit testimonial" : "New testimonial"),
-      E.status === "published" ? el("div", { class: "note warn", role: "note" }, "This one is live. Saved changes go live at once.") : null,
-      inp("Name", "name", { maxlength: "80" }), inp("Role or title", "role", { maxlength: "120" }), inp("Organization", "org", { maxlength: "120" }),
-      inp("What it is about (shown under the quote)", "context", { maxlength: "160", placeholder: "For example: Workshop on AI for a public library audience" }), inp("Their email (for the approval message)", "email", { maxlength: "120" }),
-      E.site === "seniors" ? inp("Google review link (optional): the website shows a \"See this review on Google\" button", "review_url", { maxlength: "300", placeholder: "https://maps.app.goo.gl/..." }) : null,
-      sel("Website", "site", [["seniors", "Seniors"], ["business", "Business"]], v => { E.site = v; }), el("label", lab, "Language the testimonial was written in (required to publish)", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { d.lang = e.target.value; render(); } }, [["", "Choose…"], ["en", "English"], ["fr", "Français"]].map(([v, n]) => el("option", Object.assign({ value: v }, d.lang === v ? { selected: true } : {}), n)))),
-      area("Their reply, as received (private, never shown)", "text", 4, 1500), area("Approved wording (this exact text is shown)", "approved", 5, 1200, "Copy their words here. Fix typos only; do not change their meaning. Send it to them with the approval email."),
-      d.lang ? area("Translation (optional) into " + (d.lang === "fr" ? "English" : "French"), "alt", 5, 1200, "Skip it and the " + (d.lang === "fr" ? "English" : "French") + " page shows the original text with a small \"original language\" note at the top of the card. If you add one, it is shown there instead, but only once they have approved it.") : el("p", { class: "muted" }, "Choose the language above to add an optional translation."),
-      d.lang ? el("button", { class: "btn sm", style: "margin-top:6px", onclick: async () => { const src = d.approved || d.text; say(!src ? "Write the approved wording first." : (await copyText("Translate this testimonial from " + (d.lang === "fr" ? "French into English" : "English into French") + ". Keep the meaning, tone and first person exactly. Do not add, remove or improve anything. Reply with the translation only.\n\n" + src + (d.context ? "\n\nAlso translate this short line the same way: " + d.context : ""))) ? "Translation request copied. Paste it into a free AI chat, then paste the result here." : "Could not copy."); } }, "Copy a translation request for an AI chat") : null,
-      d.lang ? inp("Translation of \"What it is about\" (optional)", "alt_context", { maxlength: "160" }) : null,
-      d.lang ? el("label", Object.assign({}, lab, { style: "display:flex;gap:8px;align-items:center;margin:8px 0 2px" }), el("input", { type: "checkbox", checked: d.alt_ok ? "checked" : null, onchange: e => { d.alt_ok = e.target.checked; } }), "They approved the translation (the approval email includes it)") : null,
-      sel("How they agreed to be credited", "consent", TM_CONSENT), inp("Date they agreed", "consent_date", { type: "date" }), inp("Where the agreement is in writing (private)", "consent_note", { maxlength: "300", placeholder: "For example: email reply of Nov 20" }),
-      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" }, el("button", { class: "btn sm primary", onclick: () => tmSave(E.id, E.site, d, keep) }, E.id ? "Save" : "Save as draft"), el("button", { class: "btn sm", onclick: () => { T.edit = null; T.msg = ""; render(); } }, "Cancel")));
-  };
-  const card = row => {
-    const d = row.d, sh = tmShown(d), ok = tmReady(d), pub = row.status === "published";
-    return el("div", { class: "card", style: "border-left:8px solid " + brandFor(row.site).colors.blue },
-      el("p", { style: "margin:0 0 4px;font-weight:700;color:var(--navy)" }, d.name || "Anonymous", el("span", { class: "pill", style: "margin-left:8px" }, pub ? "Live on " + brandFor(row.site).name : "Draft")),
-      el("p", { style: "margin:4px 0;font-style:italic;white-space:pre-wrap" }, "“" + (sh.text || d.text) + "”"),
-      el("p", { class: "muted", style: "margin:2px 0 6px" }, "Shown as: " + ([sh.name, sh.role, sh.org].filter(Boolean).join(", ") || "no name") + (sh.context ? " · " + sh.context : "")),
-      d.alt ? el("p", { class: "muted", style: "margin:2px 0 6px" }, d.alt_ok && d.alt.length >= 20 ? "Translation approved: shown on the " + (d.lang === "fr" ? "English" : "French") + " page." : "Translation not approved yet: the " + (d.lang === "fr" ? "English" : "French") + " page shows the original, labelled.") : null,
-      d.review_url && row.site === "seniors" ? el("p", { class: "muted", style: "margin:2px 0 6px" }, "Google review link attached.") : null,
-      el("p", { class: "muted", style: "margin:2px 0 6px" }, ok ? "Agreed " + d.consent_date + " (" + TM_CONSENT.find(x => x[0] === d.consent)[1].replace(/^OK /, "").toLowerCase() + ")." : "Not ready to publish: needs the language of the quote, how they agreed to be credited, the date, and approved wording."),
-      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" },
-        pub ? el("button", { class: "btn sm", onclick: () => tmSave(row.id, row.site, d, "draft") }, "Unpublish") : el("button", { class: "btn sm primary", disabled: !ok, onclick: () => tmSave(row.id, row.site, d, "published") }, "Publish to website"),
-        el("button", { class: "btn sm", onclick: async () => say(!d.email ? "Add their email under Edit first." : !d.lang ? "Choose the language of the quote under Edit first." : !(d.approved || d.text) ? "Write the approved wording first." : (await copyText(tmMail(row))) ? "Approval email copied. Paste it into your email agent." : "Could not copy.") }, "Copy approval email"),
-        el("button", { class: "btn sm", onclick: () => { T.edit = { id: row.id, site: row.site, status: row.status, d: Object.assign({}, d) }; T.msg = ""; render(); window.scrollTo(0, 0); } }, "Edit"),
-        el("button", { class: "btn sm danger", onclick: () => { if (confirm("Delete this testimonial? If it is live it disappears from the website. This cannot be undone.")) tmDelete(row); } }, "Delete")));
-  };
-  return shell(el("h1", null, "Testimonials"),
-    el("p", { class: "muted" }, "Keep what clients say about you, record that they agreed, and publish with one tap. Steps: 1. Save their reply. 2. Write the approved wording and copy the approval email. 3. When they reply yes, enter how they agreed to be credited and the date, then publish."),
-    T.status === "error" ? el("div", { class: "note warn", role: "alert" }, T.msg) : T.msg ? el("div", { class: "note", role: "status" }, T.msg) : null,
-    T.edit ? form() : el("button", { class: "btn primary", disabled: T.status === "error", onclick: () => { T.edit = { id: null, site: "seniors", status: "draft", d: cleanTm({}) }; T.msg = ""; render(); window.scrollTo(0, 0); } }, "Add a testimonial"),
-    T.status === "loading" ? el("p", { class: "muted" }, "Loading…") : null,
-    drafts.length ? el("h2", null, "Drafts") : null, ...drafts.map(card), live.length ? el("h2", null, "Live on the websites") : null, ...live.map(card),
-    T.status === "ok" && !T.rows.length ? el("p", { class: "muted" }, "No testimonials yet.") : null);
-}
-/* "Today" card at the top of home: follow-ups due, new leads not yet contacted, unpaid invoices (status "sent" in the invoicing app, read only,
-   same login) and this week's visits (table site_hits). Recipe: docs/common-edits.md "Today card". */
-async function todayLoad() {
-  const T = S.today || (S.today = { status: "idle", inv: [], msg: "" });
-  if (S.auth.status !== "in" || T.status === "loading") return; T.status = "loading";
-  const r = await sbReq("GET", "invoices?select=invoice_number,client_name,total,status,emailed_at,created_at&status=eq.sent&order=created_at.asc&limit=200");
-  if (r.ok && Array.isArray(r.json)) { T.inv = r.json; T.status = "ok"; T.msg = ""; }
-  else { T.status = "error"; T.msg = r.status === 401 ? "Sign in again." : r.status === 0 ? "Offline." : "Invoices could not be read."; }
-  if (S.screen === "home") render();
-}
-function todayCard() {
-  if (S.auth.status !== "in") return null;
-  if (!S.today) setTimeout(todayLoad, 0);
-  if (!S.met) setTimeout(metLoad, 0);
-  if (!S.talks) setTimeout(talkLoad, 0);
-  const T = S.today || { status: "idle", inv: [], msg: "" }, today = todayStr(), now = Date.now();
-  const TK = S.talks && S.talks.status === "ok" ? S.talks.rows.map(r => r.d) : [], nextTalk = TK.filter(d => d.status === "confirmed" && d.date && d.date >= today).sort((a, b) => (a.date < b.date ? -1 : 1))[0], talkFu = TK.filter(d => d.status === "delivered");
-  const recs = Store.all().filter(r => r.lead && !r.lead.archived), st = r => r.lead.status || "new", open = r => st(r) !== "won" && st(r) !== "lost";
-  const due = recs.filter(r => open(r) && !fuDue(r).length && r.lead.follow && r.lead.follow <= today).sort((a, b) => (a.lead.follow < b.lead.follow ? -1 : 1));
-  const fresh = recs.filter(r => st(r) === "new"), aft = recs.filter(r => afterDue(r).length), fus = recs.filter(r => fuDue(r).length);
-  const days = d => Math.max(0, Math.floor((now - Date.parse(d)) / 864e5));
-  const inv = T.inv.map(i => Object.assign({}, i, { age: days(i.emailed_at || i.created_at) })), owed = inv.reduce((a, i) => a + (Number(i.total) || 0), 0), late = inv.filter(i => i.age > 30);
-  const cut = new Date(now - 7 * 864e5).toLocaleDateString("en-CA", { timeZone: "America/Toronto" }), M = S.met && S.met.status === "ok" ? S.met.rows.filter(x => x.day >= cut && x.kind === "visit") : null;
-  const visits = M ? MET_SITES.map(([id, nm]) => nm.split(" ")[0] + " " + M.filter(x => x.site === id).reduce((a, x) => a + x.n, 0)).join(", ") : "";
-  const row = (txt, go) => el("button", { class: "btn sm", style: "display:block;width:100%;text-align:left;margin:6px 0", onclick: go }, txt);
-  const goLeads = f => () => { S.lFilter = f; openInbox("leads"); };
-  const goTalks = () => { const T = talksState(); T.msg = ""; T.edit = null; T.status = "idle"; S.screen = "talks"; render(); window.scrollTo(0, 0); talkLoad(); };
-  const money2 = n => "$" + n.toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "Today", el("span", { class: "muted", style: "font-size:13px;font-weight:600;margin-left:8px" }, "both brands")),
-    due.length ? row(due.length + " follow-up" + (due.length === 1 ? "" : "s") + " due: " + due.slice(0, 3).map(r => r.name || "(no name)").join(", ") + (due.length > 3 ? "…" : ""), goLeads("due")) : el("p", { class: "muted", style: "margin:4px 0" }, "No follow-ups due."),
-    aft.length ? row(aft.reduce((n, r) => n + afterDue(r).length, 0) + " after-session email" + (aft.reduce((n, r) => n + afterDue(r).length, 0) === 1 ? "" : "s") + " to send: " + aft.slice(0, 3).map(r => r.name || "(no name)").join(", ") + (aft.length > 3 ? "…" : ""), goLeads("after")) : null,
-    fus.length ? row(fus.length + " pitch follow-up" + (fus.length === 1 ? "" : "s") + " to send: " + fus.slice(0, 3).map(r => r.name || "(no name)").join(", ") + (fus.length > 3 ? "…" : ""), goLeads("contacted")) : null,
-    nextTalk ? row("Next talk: " + (nextTalk.title || nextTalk.org) + ", " + fmtDay(Date.parse(nextTalk.date + "T12:00:00")) + (nextTalk.place ? " (" + nextTalk.place + ")" : ""), goTalks) : null,
-    talkFu.length ? row(talkFu.length + " talk" + (talkFu.length === 1 ? "" : "s") + " delivered, thank-you not sent yet: " + talkFu.slice(0, 2).map(d => d.org || d.title).join(", "), goTalks) : null,
-    fresh.length ? row(fresh.length + " new lead" + (fresh.length === 1 ? "" : "s") + " not contacted yet", goLeads("new")) : null,
-    T.status === "ok" ? (inv.length
-      ? el("div", { class: "note" + (late.length ? " warn" : ""), style: "margin:8px 0" },
-          el("strong", null, inv.length + " unpaid invoice" + (inv.length === 1 ? "" : "s") + ", " + money2(owed) + " CAD"),
-          late.length ? el("span", null, " (" + late.length + " over 30 days)") : null,
-          ...inv.slice(0, 4).map(i => el("div", { style: "margin-top:4px;font-size:14px" }, i.invoice_number + " · " + i.client_name + " · " + money2(Number(i.total) || 0) + " · " + i.age + " day" + (i.age === 1 ? "" : "s") + " since sent")),
-          inv.length > 4 ? el("div", { class: "muted", style: "margin-top:4px;font-size:13px" }, "and " + (inv.length - 4) + " more in the invoicing app.") : null)
-      : el("p", { class: "muted", style: "margin:4px 0" }, "No unpaid sent invoices."))
-      : el("p", { class: "muted", style: "margin:4px 0" }, T.status === "error" ? T.msg : "Loading invoices…"),
-    visits ? el("p", { class: "muted", style: "margin:4px 0" }, "Visits, last 7 days: " + visits + ".") : null,
-    el("button", { class: "btn link", style: "margin:4px 0 0", onclick: () => { S.today = null; if (S.met) S.met.status = "idle"; S.met = null; render(); } }, "Refresh"));
-}
-/* ==========================================================================
-   REPLY HELPER  -  a prospect answered your pitch. Paste their reply, copy a prompt for a free AI chat, paste its JSON back: you get a short draft answer,
-   a one-line summary of what they want, a suggested stage and a follow-up date. "Apply" updates the lead. Nothing is sent. Opened from the lead card
-   ("They replied: draft my answer"). See docs/common-edits.md "Reply helper".
-   ========================================================================== */
-const RP = { id: "", text: "", prompt: "", reply: "", out: null, err: "", msg: "", stage: "keep", days: "" };
-const RP_STAGES = { business: [["keep", "Leave the stage as it is"], ["booked", "Call booked"], ["proposal", "Proposal sent"], ["lost", "Lost (not interested)"]], seniors: [["keep", "Leave the stage as it is"], ["booked", "Session booked"], ["lost", "Lost (not interested)"]] };
-function openReply(r) { Object.assign(RP, { id: r.id, text: "", prompt: "", reply: "", out: null, err: "", msg: "", stage: "keep", days: "" }); S.screen = "reply"; render(); window.scrollTo(0, 0); }
-function rpPrompt(r, text) {
-  const sen = r.brand === "seniors", pi = r.lead && r.lead.pitch, L0 = pi && pi.o.lang === "fr" ? "fr" : "en", head = pi && pi.out && pi.out[L0] ? pi.out[L0].headline : "", allowed = RP_STAGES[sen ? "seniors" : "business"].map(x => x[0]).join(" | ");
-  const who = sen ? "I am Robert Simon. I run AI with Robert for Seniors in Montréal (Côte Saint-Luc): friendly, hands-on workshops and tutoring that help older adults use everyday AI tools safely. Phone 514-250-8491, email seniors@aiwithrobert.com."
-    : "I am Robert Simon. I run AI with Robert for Business in Montréal: I help owner-run small businesses get more from the low-cost AI plans they already pay for. The first step is a free 2-minute feasibility check at https://biz.aiwithrobert.com/#feas-check and a free 15-minute call can be booked at " + BOOKING_URL + ". Phone 514-250-8491, email biz@aiwithrobert.com.";
-  return [who, "", "I sent this prospect a short pitch and they replied. Help me answer.", "", "PROSPECT: " + r.name + (pi && pi.o.industry ? " (" + pi.o.industry + ")" : ""), head ? "MY PITCH HEADLINE: " + head : "", "", "THEIR REPLY:", '"""', text.trim(), '"""', "", "RULES (strict)",
-    "- Answer in the same language as their reply (English or Canadian French; French with correct accents and apostrophes).",
-    "- Plain text, 40 to 120 words, warm and direct. No greeting line and no signature (I add them). No emoji, no bullet points.",
-    "- Answer only what they asked. Use only the facts above. Do NOT invent prices, discounts, results, clients or availability.",
-    "- Never promise results (no faster, fewer, saving time). Never give clinical, medical, legal or financial advice.",
-    "- If they ask about price: say it depends on the task and that " + (sen ? "a short phone call" : "the free check or a short call") + " shows what applies. Do not quote numbers.",
-    "- If they want to talk: " + (sen ? "offer a short phone call (514-250-8491) or ask when suits them." : "offer the booking link."),
-    "- If they say not now: thank them in two sentences, no pushing, stage keep and follow_up_days 45. If they clearly say no or ask me to stop: one polite line confirming I will not write again, stage lost. If they agree to a time or a call: stage booked.",
-    "", "Reply with this JSON object only:", '{"summary": "one sentence: what they want", "language": "en or fr", "draft": "my reply, plain text", "stage": "one of: ' + allowed + '", "follow_up_days": 0}', "(follow_up_days = days until I should follow up, 0 if none)", "", JSON_RULES].filter(x => x !== "" || true).join("\n");
-}
-function rpRead(text, r) {
-  const raw = readAiJson(text), sen = r.brand === "seniors", ok = RP_STAGES[sen ? "seniors" : "business"].map(x => x[0]);
-  const draft = raw && typeof raw.draft === "string" ? raw.draft.trim().slice(0, 1800) : "";
-  if (!draft) throw new Error("The reply has no \"draft\" field. In the AI chat say: \"Send the same answer again as the JSON object, inside one code block\", then copy that.");
-  const days = Math.round(Number(raw.follow_up_days));
-  return { summary: typeof raw.summary === "string" ? raw.summary.trim().slice(0, 300) : "", draft, stage: ok.includes(raw.stage) ? raw.stage : "keep", days: Number.isFinite(days) && days > 0 ? Math.min(days, 180) : 0 };
-}
-function rpScreen() {
-  const r = Store.all().find(x => x.id === RP.id), say = m => { RP.msg = m; render(); };
-  if (!r || !r.lead) return shell(el("h1", null, "Draft my answer"), el("p", { class: "muted" }, "Open a lead from the Leads screen first."));
-  const lab = (label, ...kids) => el("label", { class: "muted", style: "display:block;margin:10px 0 2px" }, label, ...kids);
-  const banner = RP.msg ? el("div", { class: "note", role: "status" }, RP.msg) : null, errBox = RP.err ? el("div", { class: "note warn", role: "alert" }, RP.err) : null;
-  const cards = [el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "1. Paste their reply"),
-    lab("What they wrote to you", el("textarea", { rows: "6", placeholder: "Paste their email or message here", style: "display:block;width:100%;margin-top:2px", oninput: e => { RP.text = e.target.value; } }, RP.text)),
-    el("button", { class: "btn primary", style: "margin-top:10px", onclick: async () => { if (!RP.text.trim()) { RP.err = "Paste their reply first."; render(); return; } RP.err = ""; RP.prompt = rpPrompt(r, RP.text); RP.msg = (await copyText(RP.prompt)) ? "Prompt copied. Paste it into a free AI chat (the same one you used for the pitch is fine)." : "Could not copy the prompt."; render(); } }, "Copy the chatbot prompt"))];
-  if (RP.prompt) cards.push(el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "2. Paste the chatbot's answer"),
-    lab("The AI's reply", el("textarea", { rows: "6", placeholder: "Paste the whole reply here", style: "display:block;width:100%;margin-top:2px", oninput: e => { RP.reply = e.target.value; } }, RP.reply)),
-    el("button", { class: "btn primary", style: "margin-top:10px", onclick: () => { try { RP.out = rpRead(RP.reply, r); RP.stage = RP.out.stage; RP.days = String(RP.out.days || ""); RP.err = ""; RP.msg = ""; } catch (e) { RP.err = e.message; } render(); } }, "Read the reply")));
-  if (RP.out) {
-    const o = RP.out, st = RP_STAGES[r.brand === "seniors" ? "seniors" : "business"];
-    cards.push(el("div", { class: "card" }, el("h2", { style: "margin-top:0" }, "3. Your answer"), o.summary ? el("p", { class: "muted", style: "margin:0 0 8px" }, "What they want: " + o.summary) : null,
-      el("pre", { style: "white-space:pre-wrap;word-break:break-word;font:inherit;margin:8px 0" }, o.draft),
-      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, el("button", { class: "btn sm primary", onclick: async () => say((await copyText(o.draft)) ? "Answer copied. Read it once, add a greeting and your name, then send it." : "Could not copy.") }, "Copy the answer")),
-      el("p", { class: "muted", style: "margin:12px 0 4px;font-size:13px" }, "Read it before you send it. Check every fact against what you know."),
-      lab("Move this lead to", el("select", { style: "display:block;width:100%;margin-top:2px", onchange: e => { RP.stage = e.target.value; } }, st.map(([v, n]) => el("option", Object.assign({ value: v }, RP.stage === v ? { selected: "" } : {}), n)))),
-      lab("Follow up in (days, blank for none)", el("input", { type: "number", min: "0", max: "180", value: RP.days, style: "display:block;width:100%;margin-top:2px", oninput: e => { RP.days = e.target.value; } })),
-      el("button", { class: "btn primary", style: "margin-top:10px", onclick: () => { const d = Math.round(Number(RP.days)), patch = Object.assign(RP.stage !== "keep" ? stagePatch(r, RP.stage, "done") : {}, d > 0 ? { follow: ptLocalDay(Math.min(d, 180)) } : {}); saveLead(r, patch); RP.msg = "Lead updated."; render(); } }, "Apply to this lead")));
-  }
-  return shell(el("h1", null, "Draft my answer"), el("p", { class: "muted" }, "Lead: " + r.name + ". Nothing is sent from here."), banner, errBox, ...cards);
-}
-/* ==========================================================================
-   INTAKE PRE-FILL  -  pick a lead and the assets to build, copy ONE detailed prompt for a free AI chatbot, paste its JSON reply, and the session
-   intake opens with the answers filled in (you review each question). Opened from a lead card or from the Start-a-session card.
-   Questions come from visibleQs(), so a new question or asset is picked up automatically. See docs/common-edits.md "Intake pre-fill".
-   ========================================================================== */
-const IP = { id: "", from: "home", brand: "business", sel: [], lang: "en", extra: "", prompt: "", reply: "", out: null, err: "", msg: "" };
-const IP_DEFAULTS = { lesson: "60", hlen: "medium" };   /* choices only you can make: filled with these and flagged "default" when the AI leaves them blank */
