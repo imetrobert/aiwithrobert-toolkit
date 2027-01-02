@@ -1,4 +1,4 @@
-[index.html lines 2776-2803; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2783-2810; generated piece: copy FIND text from here; the change file names index.html]
 
 /* ---- Speaking engagements (table toolkit_talks, migration/toolkit_talks.sql). Recipe: docs/common-edits.md "Speaking engagements". ----
    QR codes use the MIT-licensed "QR Code Generator for JavaScript" by Kazuhiko Arase (minified, inlined so the screen works offline). QR Code is a registered trademark of DENSO WAVE INCORPORATED. */

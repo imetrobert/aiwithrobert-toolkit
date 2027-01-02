@@ -1,4 +1,4 @@
-[index.html lines 763-1114; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 763-1121; generated piece: copy FIND text from here; the change file names index.html]
     sessionsTitle: "Séances enregistrées", noSessions: "Aucune séance enregistrée. Les séances s'enregistrent automatiquement sur cet appareil pendant que vous travaillez.", open: "Ouvrir", exportOne: "Exporter", deleteOne: "Supprimer",
     confirmDelete1: "Supprimer cette séance enregistrée? Cette action est irréversible.", exportAll: "Exporter une sauvegarde de toutes les séances", deleteAll: "Supprimer toutes les données de cet appareil",
     confirmDeleteAll: "Supprimer TOUTES vos séances enregistrées sur cet appareil et dans votre compte infonuagique? Les séances créées dans un autre compte restent. Exportez d'abord une sauvegarde au besoin. Cette action est irréversible.", deletedAll: "Vos séances enregistrées ont été supprimées. Les séances créées dans un autre compte restent.",
@@ -337,13 +337,20 @@ const Cloud = {
         got.push(c.rec);
       }
       const cloud = newestPerId(got), local = Store.all(), byId = {}; local.forEach(x => { byId[x.id] = x; });
-      const merged = local.slice(); let pulled = 0;
+      const merged = local.slice(); let pulled = 0, owned = 0;
       for (const id in cloud) {
         const rec = cloud[id], mine = byId[id];
         if (!mine) { merged.push(rec); pulled++; if (rec.lead && !rec.lead.archived) { const u = unseenLeads(); u.push(rec.id); unseenLeadsSet(u); } }
         else if ((rec.updated || 0) > (mine.updated || 0)) { merged[merged.findIndex(x => x.id === mine.id)] = rec; pulled++; }
+        /* The copy on this device can be as new as the cloud copy and still have no owner (it was saved before sessions
+           carried one). Take the account from the cloud anyway: without it a save would treat another account's session
+           as our own and post a second copy of it. */
+        else if ((mine.owner || "") !== (rec.owner || "") || (mine.ownerMail || "") !== (rec.ownerMail || "")) {
+          merged[merged.findIndex(x => x.id === mine.id)] = Object.assign({}, mine, { owner: rec.owner || "", ownerMail: rec.ownerMail || "" });
+          owned++;
+        }
       }
-      if (pulled && !Store.write(merged)) { Cloud.set("error", "storage"); return; }
+      if ((pulled || owned) && !Store.write(merged)) { Cloud.set("error", "storage"); return; }
       Store.all().forEach(x => { if (!cloud[x.id] || (x.updated || 0) > cloud[x.id].updated) Cloud.queue[x.id] = x; });
       Cloud.set("ok", pulled ? String(pulled) : "");
       if (Object.keys(Cloud.queue).length) await Cloud.flush();

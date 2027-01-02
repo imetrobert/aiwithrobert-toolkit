@@ -1,4 +1,4 @@
-[index.html lines 3143-3327; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3150-3334; generated piece: copy FIND text from here; the change file names index.html]
     const need = (f.reqs || []).map(id => { const q = reqs.find(x => x.id === id); return q ? q.label : id; });
     out.push("From their free feasibility check: " + [f.users ? "team of " + f.users : "", f.tool && f.tool !== "all" ? "AI tool they use or prefer: " + f.tool : "", need.length ? "what they want AI to do: " + need.join("; ") : "", f.request ? "in their own words: " + ipScrub(f.request).replace(/\s+/g, " ").trim() : ""].filter(Boolean).join(" | "));
   }

@@ -1,4 +1,4 @@
-[index.html lines 3868-4109; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3875-4116; generated piece: copy FIND text from here; the change file names index.html]
 function sharpenBox() {
   const m = el("span", { class: "muted", role: "status", style: "display:block" });
   return el("div", { class: "note" }, el("b", null, "Optional: make it more specific"),
